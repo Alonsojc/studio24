@@ -23,7 +23,7 @@ export default function Modal({ open, onClose, title, children, dirty }: ModalPr
 
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') safeClose();
+      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) safeClose();
     };
     if (open) {
       document.addEventListener('keydown', handleEsc);

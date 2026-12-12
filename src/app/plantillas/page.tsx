@@ -205,18 +205,7 @@ export default function PlantillasPage() {
 
       {/* Templates */}
       {plantillas.length === 0 ? (
-        <EmptyState
-          title="Sin plantillas"
-          description="Crea plantillas de mensajes para enviar rápido por WhatsApp"
-          action={
-            <button
-              onClick={loadDefaults}
-              className="text-[#c72a09] font-bold text-xs uppercase tracking-wide hover:underline"
-            >
-              Cargar plantillas predeterminadas
-            </button>
-          }
-        />
+        <EmptyState title="Sin plantillas" description="Crea plantillas de mensajes para enviar rápido por WhatsApp" />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {plantillas.map((p) => (

@@ -10,6 +10,7 @@ import { Diseno, Cliente } from '@/lib/types';
 import PageHeader from '@/components/PageHeader';
 import Modal from '@/components/Modal';
 import ActionMenu from '@/components/ActionMenu';
+import CustomerSelect from '@/components/CustomerSelect';
 import EmptyState from '@/components/EmptyState';
 import PhotoGallery from '@/components/PhotoGallery';
 import { inputClass, labelClass, btnPrimary, btnSecondary } from '@/lib/styles';
@@ -106,8 +107,8 @@ export default function DisenosPage() {
       />
 
       {/* Filters */}
-      <div className="flex gap-3 mb-6 flex-wrap items-center">
-        <div className="relative max-w-xs flex-1">
+      <div className="grid grid-cols-1 sm:flex gap-3 mb-6 sm:items-center">
+        <div className="relative sm:max-w-xs flex-1">
           <svg
             className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-300"
             fill="none"
@@ -145,18 +146,7 @@ export default function DisenosPage() {
 
       {/* Grid */}
       {filtered.length === 0 ? (
-        <EmptyState
-          title="Sin diseños"
-          description="Agrega tu primer diseño a la biblioteca"
-          action={
-            <button
-              onClick={openNew}
-              className="text-[#c72a09] font-bold text-xs uppercase tracking-wide hover:underline"
-            >
-              + Agregar diseño
-            </button>
-          }
-        />
+        <EmptyState title="Sin diseños" description="No hay diseños con estos filtros." />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map((d) => (
@@ -292,26 +282,13 @@ export default function DisenosPage() {
               />
             </div>
             <div>
-              <label className={labelClass}>Cliente</label>
-              <select
+              <CustomerSelect
+                label="Cliente"
+                clientes={clientes}
                 value={form.clienteId}
-                onChange={(e) => {
-                  if (e.target.value === '__new__') {
-                    window.open('/studio24/clientes', '_blank');
-                    return;
-                  }
-                  setForm({ ...form, clienteId: e.target.value });
-                }}
-                className={inputClass}
-              >
-                <option value="">Sin asignar</option>
-                <option value="__new__">+ Nuevo cliente</option>
-                {clientes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nombre}
-                  </option>
-                ))}
-              </select>
+                placeholder="Sin asignar"
+                onSelect={(c) => setForm({ ...form, clienteId: c?.id || '' })}
+              />
             </div>
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-4">

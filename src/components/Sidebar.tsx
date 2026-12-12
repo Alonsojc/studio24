@@ -374,7 +374,7 @@ export default function Sidebar() {
       <button
         onClick={() => setMobileOpen(true)}
         aria-label="Abrir menú"
-        className="fixed top-3 left-3 z-50 lg:hidden w-11 h-11 rounded-xl bg-[#0a0a0a] text-white flex items-center justify-center shadow-lg"
+        className="absolute top-3 left-3 z-50 lg:hidden w-11 h-11 rounded-xl bg-[#0a0a0a] text-white flex items-center justify-center shadow-lg"
       >
         <svg className="w-5 h-5" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
           <path strokeLinecap="round" strokeLinejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25h16.5" />

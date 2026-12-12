@@ -22,6 +22,7 @@ import {
 import { useCloudStore } from '@/lib/useCloudStore';
 import StatCard from '@/components/StatCard';
 import PageHeader from '@/components/PageHeader';
+import { deliveryWindow } from '@/lib/production-capacity';
 import { BUSINESS_TIME_ZONE } from '@/lib/business-date';
 
 type DashFilter = 'mes' | 'año' | 'todo';
@@ -125,18 +126,20 @@ export default function Dashboard() {
       />
 
       {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-10">
+      <div className="grid grid-cols-1 min-[390px]:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 mb-10">
         <StatCard
           label="Ingresos"
           value={formatCurrency(totalIngresos)}
-          subtitle={trendLabel(trendIng) || `${ingresosFiltered.length} ventas`}
+          subtitle={
+            trendLabel(trendIng) || `${ingresosFiltered.length} ingreso${ingresosFiltered.length === 1 ? '' : 's'}`
+          }
           color="green"
           href="/ingresos"
         />
         <StatCard
           label="Egresos"
           value={formatCurrency(totalEgresos)}
-          subtitle={trendLabel(trendEg) || `${egresosNegocio.length} gastos`}
+          subtitle={trendLabel(trendEg) || `${egresosNegocio.length} gasto${egresosNegocio.length === 1 ? '' : 's'}`}
           color="red"
           href="/egresos"
         />
@@ -167,59 +170,48 @@ export default function Dashboard() {
 
       {/* Facturas pendientes + Facturado vs No facturado */}
       {(() => {
-        const sinFacturaIng = ingresosFiltered.filter((i) => !i.factura && i.montoTotal >= 1000);
-        const sinFacturaEg = egresosFiltered.filter((e) => !e.factura && e.montoTotal >= 1000);
-        const totalSinFactura = sinFacturaIng.length + sinFacturaEg.length;
+        const eligible = [...ingresosFiltered, ...egresosFiltered].filter((row) => row.montoTotal >= 1000);
+        const missingIncome = ingresosFiltered.filter((row) => row.montoTotal >= 1000 && !row.factura).length;
+        const missingExpenses = egresosFiltered.filter((row) => row.montoTotal >= 1000 && !row.factura).length;
+        const missing = missingIncome + missingExpenses;
+        if (!ingresosFiltered.length && !eligible.length) return null;
         const noFacturado = totalIngresos - facturado;
         const pctFacturado = totalIngresos > 0 ? (facturado / totalIngresos) * 100 : 0;
         return (
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-10">
-            {/* Facturado vs No Facturado */}
-            <div className="bg-white rounded-2xl border border-neutral-100 p-5">
-              <h3 className="text-[10px] font-bold tracking-[0.12em] text-neutral-400 uppercase mb-3">
-                Facturado vs No facturado
-              </h3>
-              <div className="flex items-center gap-4 mb-2">
-                <span className="text-2xl font-black text-[#0a0a0a]">{pctFacturado.toFixed(0)}%</span>
-                <div className="flex-1">
-                  <div className="w-full bg-neutral-100 rounded-full h-2.5">
-                    <div
-                      className="bg-green-500 h-2.5 rounded-full transition-all"
-                      style={{ width: `${pctFacturado}%` }}
-                    />
+          <div className="grid grid-cols-1 lg:grid-flow-col lg:auto-cols-fr gap-4 mb-10">
+            {ingresosFiltered.length > 0 && (
+              <div className="bg-white rounded-2xl border border-neutral-100 p-5">
+                <h3 className="text-[10px] font-bold tracking-[0.12em] text-neutral-400 uppercase mb-3">
+                  Facturado vs No facturado
+                </h3>
+                <div className="flex items-center gap-4 mb-2">
+                  <span className="text-2xl font-black text-[#0a0a0a]">{pctFacturado.toFixed(0)}%</span>
+                  <div className="flex-1">
+                    <div className="w-full bg-neutral-100 rounded-full h-2.5">
+                      <div
+                        className="bg-green-500 h-2.5 rounded-full transition-all"
+                        style={{ width: `${pctFacturado}%` }}
+                      />
+                    </div>
                   </div>
                 </div>
+                <div className="flex justify-between text-xs">
+                  <span className="text-green-600 font-bold">Facturado: {formatCurrency(facturado)}</span>
+                  <span className="text-neutral-400 font-bold">Sin factura: {formatCurrency(noFacturado)}</span>
+                </div>
               </div>
-              <div className="flex justify-between text-xs">
-                <span className="text-green-600 font-bold">Facturado: {formatCurrency(facturado)}</span>
-                <span className="text-neutral-400 font-bold">Sin factura: {formatCurrency(noFacturado)}</span>
-              </div>
-            </div>
-
-            {/* Facturas pendientes */}
-            {totalSinFactura > 0 ? (
-              <div className="bg-amber-50 border border-amber-200 rounded-2xl p-5">
-                <h3 className="text-[10px] font-bold tracking-[0.12em] text-amber-700 uppercase mb-2">
-                  Facturas pendientes
-                </h3>
-                <p className="text-xs text-amber-600">
-                  <span className="font-black text-lg text-amber-700">{totalSinFactura}</span> registros mayores a
-                  $1,000 sin factura
+            )}
+            {eligible.length > 0 && (
+              <div className="bg-white rounded-2xl border border-neutral-100 p-5">
+                <h3 className="text-xs font-semibold text-neutral-600 mb-2">Registros de $1,000 o más</h3>
+                <p className={`text-sm font-bold ${missing ? 'text-amber-700' : 'text-green-700'}`}>
+                  {missing} de {eligible.length} sin factura
                 </p>
-                {sinFacturaIng.length > 0 && (
-                  <p className="text-[10px] text-amber-500 mt-1">
-                    {sinFacturaIng.length} ingreso{sinFacturaIng.length > 1 ? 's' : ''} — considera emitir factura
+                {missing > 0 && (
+                  <p className="mt-1 text-xs text-neutral-600">
+                    Ingresos sin factura: {missingIncome} · Egresos sin factura: {missingExpenses}
                   </p>
                 )}
-                {sinFacturaEg.length > 0 && (
-                  <p className="text-[10px] text-amber-500 mt-0.5">
-                    {sinFacturaEg.length} egreso{sinFacturaEg.length > 1 ? 's' : ''} — considera pedir factura
-                  </p>
-                )}
-              </div>
-            ) : (
-              <div className="bg-green-50 border border-green-200 rounded-2xl p-5 flex items-center">
-                <p className="text-xs text-green-600 font-bold">Todos los registros mayores a $1,000 tienen factura</p>
               </div>
             )}
           </div>
@@ -277,16 +269,8 @@ export default function Dashboard() {
 
       {/* Active Orders */}
       {(() => {
-        const activos = pedidos.filter((p) => p.estado !== 'entregado' && p.estado !== 'cancelado');
+        const { activos, vencidos, porVencer, end } = deliveryWindow(pedidos, today);
         const urgentes = activos.filter((p) => p.urgente);
-        const hoy = new Date();
-        const en2dias = new Date(hoy.getTime() + 2 * 24 * 60 * 60 * 1000);
-        const vencidos = activos.filter((p) => p.fechaEntrega && new Date(p.fechaEntrega) < hoy);
-        const porVencer = activos.filter((p) => {
-          if (!p.fechaEntrega) return false;
-          const entrega = new Date(p.fechaEntrega);
-          return entrega >= hoy && entrega <= en2dias;
-        });
         const clientes = [...new Set(activos.map((p) => p.clienteId))];
         if (activos.length === 0) return null;
         return (
@@ -295,7 +279,8 @@ export default function Dashboard() {
               <div>
                 <h3 className="text-[10px] font-bold tracking-[0.12em] text-white/50 uppercase">Pedidos Activos</h3>
                 <p className="text-xs text-white/50 mt-0.5">
-                  {activos.length} pedidos &middot; {clientes.length} clientes &middot;{' '}
+                  {activos.length} pedido{activos.length !== 1 && 's'} &middot; {clientes.length} cliente
+                  {clientes.length !== 1 && 's'} &middot;{' '}
                   {formatCurrency(activos.reduce((s, p) => s + p.montoTotal, 0))} en producción
                 </p>
               </div>
@@ -334,7 +319,7 @@ export default function Dashboard() {
             {porVencer.length > 0 && (
               <div className="bg-blue-500/10 border border-blue-500/20 rounded-xl p-3 mb-4">
                 <p className="text-xs font-bold text-blue-400">
-                  {porVencer.length} pedido{porVencer.length > 1 ? 's' : ''} por vencer en 48h
+                  {porVencer.length} pedido{porVencer.length > 1 ? 's' : ''} por entregar hasta el {formatDate(end)}
                 </p>
                 {porVencer.map((p) => (
                   <p key={p.id} className="text-xs text-white/50 mt-1">

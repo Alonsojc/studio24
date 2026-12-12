@@ -12,7 +12,7 @@ import { useCustomerDirectory } from '@/lib/useCustomerDirectory';
 import CustomerDetailHistory from '@/components/customer-accounts/CustomerDetailHistory';
 import Pagination from '@/components/Pagination';
 import { Cliente } from '@/lib/types';
-import { formatCurrency, validateCliente } from '@/lib/helpers';
+import { emptyCliente, formatCurrency, validateCliente } from '@/lib/helpers';
 import PageHeader from '@/components/PageHeader';
 import Modal from '@/components/Modal';
 import EmptyState from '@/components/EmptyState';
@@ -25,10 +25,6 @@ import {
   type CustomerSort,
   type CustomerOrderFilter,
 } from '@/lib/customer-list';
-
-function emptyCliente(): Omit<Cliente, 'id' | 'createdAt'> {
-  return { nombre: '', telefono: '', email: '', direccion: '', logo: '', notas: '' };
-}
 
 export default function ClientesPage() {
   const { role } = useRole();
@@ -230,12 +226,14 @@ export default function ClientesPage() {
             directory.registered ? 'No hay clientes con estos filtros.' : 'Agrega tu primer cliente al catálogo'
           }
           action={
-            <button
-              onClick={directory.registered ? showAll : openNew}
-              className="text-[#c72a09] font-bold text-xs uppercase tracking-wide hover:underline"
-            >
-              {directory.registered ? 'Mostrar todos los clientes' : '+ Agregar cliente'}
-            </button>
+            directory.registered > 0 && (
+              <button
+                onClick={showAll}
+                className="text-[#c72a09] font-bold text-xs uppercase tracking-wide hover:underline"
+              >
+                Mostrar todos los clientes
+              </button>
+            )
           }
         />
       ) : (

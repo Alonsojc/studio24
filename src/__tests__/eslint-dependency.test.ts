@@ -40,7 +40,8 @@ const lint = async (
     overrideConfigFile: path.join(projectRoot, 'eslint.config.mjs'),
     overrideConfig: rootDir === undefined ? undefined : { settings: { next: { rootDir } } },
   });
-  const [result] = await eslint.lintText(source, { filePath: 'src/__eslint_contract__.tsx' });
+  // The type-aware rules need a path included in the project. lintText uses only the supplied source.
+  const [result] = await eslint.lintText(source, { filePath: 'src/app/page.tsx' });
   return result.messages;
 };
 
@@ -196,7 +197,8 @@ describe('Next ESLint dependency boundary', () => {
   });
 });
 
-describe('ESLint rule compatibility', () => {
+// The first lint call loads the entire TypeScript project for type-aware rules.
+describe('ESLint rule compatibility', { timeout: 20_000 }, () => {
   it.each(layouts)('still rejects internal anchors in the %s layout', async (name) => {
     // Exercise the root URL for app layouts; Next's upstream matcher treats nested app URLs differently.
     const href = name === 'app' || name === 'src-app' ? '/' : '/home/';
@@ -252,7 +254,11 @@ describe('ESLint rule compatibility', () => {
       undefined,
       `
       import { useState } from 'react';
+      function incomplete(kind: 'a' | 'b') {
+        switch (kind) { case 'a': return 0; }
+      }
       export default function Page({ show }: { show: any }) {
+        Promise.resolve(1);
         if (show) useState(0);
         return <><a href="/">Inicio</a><img src="/image.png" /></>;
       }
@@ -261,6 +267,8 @@ describe('ESLint rule compatibility', () => {
     for (const rule of [
       '@next/next/no-html-link-for-pages',
       '@typescript-eslint/no-explicit-any',
+      '@typescript-eslint/no-floating-promises',
+      '@typescript-eslint/switch-exhaustiveness-check',
       'react-hooks/rules-of-hooks',
       'jsx-a11y/alt-text',
     ]) {

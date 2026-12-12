@@ -23,7 +23,7 @@ export async function getInpc(): Promise<InpcEntry[]> {
     .order('year', { ascending: false })
     .order('month', { ascending: false });
   if (error) throw error;
-  return (data || []) as InpcEntry[];
+  return data || [];
 }
 
 export async function saveInpc(entry: Pick<InpcEntry, 'year' | 'month' | 'valor'>): Promise<void> {

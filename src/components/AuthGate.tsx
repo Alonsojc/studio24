@@ -328,14 +328,6 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     setSubmitting(false);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter') {
-      if (view === 'login') handleLogin();
-      if (view === 'register') handleRegister();
-      if (view === 'reset') handleReset();
-    }
-  };
-
   const inputClass =
     'w-full border border-neutral-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-[#c72a09] focus:ring-1 focus:ring-[#c72a09]/20 transition-colors';
 
@@ -389,7 +381,16 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
           </div>
         ) : (
           <>
-            <div className="space-y-3" onKeyDown={handleKeyDown}>
+            <form
+              id="auth-form"
+              className="space-y-3"
+              onSubmit={async (event) => {
+                event.preventDefault();
+                if (submitting) return;
+                const submit = view === 'login' ? handleLogin : view === 'register' ? handleRegister : handleReset;
+                await submit();
+              }}
+            >
               <input
                 type="email"
                 value={email}
@@ -418,14 +419,15 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
                   className={inputClass}
                 />
               )}
-            </div>
+            </form>
 
             {error && (
               <p className="text-xs text-red-500 font-semibold bg-red-50 rounded-xl px-3.5 py-2.5 mt-3">{error}</p>
             )}
 
             <button
-              onClick={view === 'login' ? handleLogin : view === 'register' ? handleRegister : handleReset}
+              type="submit"
+              form="auth-form"
               disabled={submitting}
               className="w-full bg-[#c72a09] text-white py-3 rounded-xl text-xs font-bold tracking-[0.05em] uppercase hover:bg-[#a82207] transition-colors mt-4 disabled:opacity-50"
             >

@@ -42,7 +42,7 @@ export default function InpcPage() {
       setMessage({ type: 'error', text: `No se pudo sincronizar con Banxico: ${result.error}` });
     } else {
       setMessage({ type: 'ok', text: `${result.updated} valores actualizados desde Banxico.` });
-      reload();
+      await reload();
     }
     setSyncing(false);
   };
@@ -59,7 +59,7 @@ export default function InpcPage() {
       await saveInpc({ year, month, valor: v });
       setMessage({ type: 'ok', text: `INPC ${MESES[month - 1]} ${year} guardado.` });
       setValor('');
-      reload();
+      await reload();
     } catch (e) {
       setMessage({ type: 'error', text: e instanceof Error ? e.message : 'Error al guardar' });
     }
@@ -70,7 +70,7 @@ export default function InpcPage() {
     if (!confirm(`¿Eliminar INPC de ${MESES[m - 1]} ${y}?`)) return;
     try {
       await deleteInpc(y, m);
-      reload();
+      await reload();
     } catch (e) {
       setMessage({ type: 'error', text: e instanceof Error ? e.message : 'Error al eliminar' });
     }

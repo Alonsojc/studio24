@@ -156,8 +156,8 @@ export default function InventarioPage() {
       )}
 
       {/* Filters */}
-      <div className="flex gap-3 mb-6 flex-wrap items-center">
-        <div className="relative max-w-xs flex-1">
+      <div className="grid grid-cols-1 sm:flex gap-3 mb-6 sm:items-center">
+        <div className="relative sm:max-w-xs flex-1">
           <svg
             className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-neutral-300"
             fill="none"
@@ -195,18 +195,7 @@ export default function InventarioPage() {
 
       {/* Table */}
       {filtered.length === 0 ? (
-        <EmptyState
-          title="Sin materiales"
-          description="Agrega tu primer material al inventario"
-          action={
-            <button
-              onClick={openNew}
-              className="text-[#c72a09] font-bold text-xs uppercase tracking-wide hover:underline"
-            >
-              + Agregar material
-            </button>
-          }
-        />
+        <EmptyState title="Sin materiales" description="No hay materiales con estos filtros." />
       ) : (
         <div className="bg-white rounded-2xl border border-neutral-100">
           <table className="w-full text-sm">

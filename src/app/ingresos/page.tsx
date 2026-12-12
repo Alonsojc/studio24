@@ -21,6 +21,7 @@ import {
 } from '@/lib/helpers';
 import PageHeader from '@/components/PageHeader';
 import Modal from '@/components/Modal';
+import CustomerSelect from '@/components/CustomerSelect';
 import EmptyState from '@/components/EmptyState';
 import ActionMenu from '@/components/ActionMenu';
 import { downloadCSV } from '@/lib/csv';
@@ -259,18 +260,7 @@ export default function IngresosPage() {
       </div>
 
       {filtered.length === 0 ? (
-        <EmptyState
-          title="Sin ingresos"
-          description="Registra tu primera venta o servicio"
-          action={
-            <button
-              onClick={openNew}
-              className="text-[#c72a09] font-bold text-xs uppercase tracking-wide hover:underline"
-            >
-              + Agregar ingreso
-            </button>
-          }
-        />
+        <EmptyState title="Sin ingresos" description="No hay ingresos con estos filtros." />
       ) : (
         <div className="bg-white rounded-2xl border border-neutral-100 overflow-x-auto">
           <table className="w-full text-sm min-w-[720px]">
@@ -497,27 +487,14 @@ export default function IngresosPage() {
             />
           </div>
           <div>
-            <label className={labelClass}>Cliente</label>
-            <select
+            <CustomerSelect
+              label="Cliente"
+              clientes={clientes}
               value={form.clienteId}
               disabled={linked}
-              onChange={(e) => {
-                if (e.target.value === '__new__') {
-                  window.open('/studio24/clientes', '_blank');
-                  return;
-                }
-                setForm({ ...form, clienteId: e.target.value });
-              }}
-              className={inputClass}
-            >
-              <option value="">Sin cliente</option>
-              <option value="__new__">+ Nuevo cliente</option>
-              {clientes.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.nombre}
-                </option>
-              ))}
-            </select>
+              placeholder="Sin cliente"
+              onSelect={(c) => setForm({ ...form, clienteId: c?.id || '' })}
+            />
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>

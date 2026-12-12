@@ -1,32 +1,14 @@
-# Cotizaciones, pedidos e ingresos
+# De la cotización al cobro
 
-- **Cotizador:** convierte desde el historial. Una cotizacion sin clienta guardada
-  pide confirmarla. Una cotizacion convertida conserva sus partidas y total;
-  `Ver pedido` abre ese pedido, incluso si ya no esta activo.
-- **Ingresos:** el boton de vinculo aparece en las filas con clienta e importe
-  positivo. Si el pago ya figura en el pedido, vincularlo no aumenta lo pagado.
-  Si se aplica al pendiente, el pedido reconoce ese importe pero no se crea otro
-  ingreso. Los adelantos activos siguen administrandose desde Cuenta y movimientos.
-- **Pedidos > Pagos:** registra solamente cobros previos que no existan en Ingresos.
-  El IVA incluido se desglosa del total recibido. Se conservan fechas y metodos
-  reales; si un pago viejo no tiene detalle, ese dato se pide antes de guardar.
-  El registro no timbra ni emite un CFDI.
+Cada cobro se registra una vez. Para explicar un saldo, abre la cuenta de la clienta y revisa los movimientos.
 
-## Publicacion
+1. **Cotiza en pesos.** Captura cantidad y precio unitario. Si usas USD, escribe los pesos por dólar. El PDF y el texto muestran esa referencia. El historial guarda el importe en MXN. Al volver a abrir la cotización, captura de nuevo el tipo de cambio si lo necesitas.
+2. **Crea el pedido desde Historial.** Confirma la clienta. Puedes darla de alta con su nombre y un teléfono opcional sin salir del formulario. Si ya hay pedido, usa **Ver pedido**. Para cambiar la cotización original antes de convertirla, ábrela desde el historial y verifica el folio del botón **Actualizar**.
+3. **Revisa Ingresos antes de registrar un cobro.** Si ya aparece, vincúlalo al pedido. Indica si ese monto ya figura en lo pagado. Si falta aplicarlo, bajará el saldo pendiente. Para utilizar un adelanto, abre [Cuenta y movimientos](customer-accounts.md).
+4. **En Pedidos → Pagos**, registra únicamente cobros previos que falten en Ingresos. Conserva fecha y método. Si el cobro de $1,160 incluye IVA al 16 %, el desglose es $1,000 más $160. Esta acción no emite un CFDI.
 
-La publicacion de Pages no aplica automaticamente
-[`20261118192033_quote_orders_and_income_links.sql`](../supabase/migrations/20261118192033_quote_orders_and_income_links.sql).
-Primero ensayar con la suite de PostgreSQL y el navegador aislado. Coordinar la
-migracion de Supabase con el despliegue de Pages, con un respaldo reciente
-verificado. Aplicar la migracion antes de publicar el frontend en la misma ventana:
-el esquema y el simulacro de respaldo deben quedar en la misma version.
+## Publicación y recuperación
 
-No se deben inferir ni rellenar vinculos historicos en produccion. La migracion
-no modifica importes, fechas ni registros existentes. Una vez aplicada, el viejo
-boton de crear ingresos desde Pedidos ya no puede escribir directamente. Indicar
-al equipo que recargue cuando se publique la version nueva. Verificar acceso y
-rutas sin insertar cobros de prueba en el negocio.
+Pages y Supabase se actualizan por separado. En una instalación nueva, verifica el respaldo y aplica [la migración de vínculos](../supabase/migrations/20261118192033_quote_orders_and_income_links.sql) antes de publicar la interfaz. Ensaya con PostgreSQL y el navegador aislado. Después de publicar, comprueba las rutas con una sesión real sin insertar cobros de prueba.
 
-Los respaldos JSON de Ajustes conservan los vinculos ya confirmados en la nube.
-Un respaldo que contiene vinculos ausentes exige recuperacion completa del
-esquema compatible, no volver a importar cobros individuales.
+La migración conserva los registros e importes históricos. Cada vínculo requiere confirmación. Si un respaldo contiene vínculos que faltan en la base, sigue el [procedimiento de restauración del esquema compatible](business-backups.md). Reimportar cobros individuales puede duplicarlos.

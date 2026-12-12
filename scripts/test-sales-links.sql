@@ -113,6 +113,9 @@ begin
   begin perform public.link_order_income('sales-receipt-2',null,false,null,null);
     exception when insufficient_privilege then rejected:=true; end;
   assert rejected, 'operators cannot change financial links';
+  perform public.sync_write_record('clientes','{"id":"sales-new","nombre":"Clienta nueva","telefono":"5550100"}',null,'sales-operator-create');
+  assert exists(select from public.clientes where id='sales-new' and telefono='5550100');
+  assert not exists(select from public.ingresos), 'a new customer does not grant access to financial records';
   rejected:=false;
   begin update public.pedidos set cliente_id='sales-b' where id='sales-counted';
     exception when raise_exception then rejected:=sqlerrm like 'CONFLICT:%'; end;

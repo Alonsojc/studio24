@@ -239,6 +239,22 @@ describe('validatePedido', () => {
     expect(validatePedido({ ...base, montoPagado: -1 })).toContain('negativo');
   });
 
+  it('respeta el total cotizado aunque el precio medio redondeado pierda centavos', () => {
+    const converted = {
+      ...base,
+      piezas: 3,
+      precioUnitario: 33.33,
+      montoTotal: 100,
+      montoPagado: 100,
+      partidasCotizacion: [
+        { descripcion: 'Gorras', cantidad: 2, precioUnitario: 40 },
+        { descripcion: 'Bordado', cantidad: 1, precioUnitario: 20 },
+      ],
+    };
+    expect(validatePedido(converted)).toBeNull();
+    expect(validatePedido({ ...converted, montoPagado: 100.01 })).toContain('exceder');
+  });
+
   it('falla si el pago excede el total del pedido', () => {
     expect(validatePedido({ ...base, montoPagado: 1001 })).toContain('exceder');
   });

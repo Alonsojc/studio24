@@ -133,18 +133,7 @@ export default function ProveedoresPage() {
       </div>
 
       {filtered.length === 0 ? (
-        <EmptyState
-          title="Sin proveedores"
-          description="Registra tus proveedores para asociarlos a tus gastos"
-          action={
-            <button
-              onClick={openNew}
-              className="text-[#c72a09] font-bold text-xs uppercase tracking-wide hover:underline"
-            >
-              + Agregar proveedor
-            </button>
-          }
-        />
+        <EmptyState title="Sin proveedores" description="Registra tus proveedores para asociarlos a tus gastos" />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
           {filtered.map((p) => {

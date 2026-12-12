@@ -1,9 +1,15 @@
 import { beforeEach, it, expect, vi } from 'vitest';
-import { cloudGetClientes, cloudGetEgresosByYear, dashboardBounds, cloudGetActivePedidos } from '@/lib/store-cloud';
+import {
+  cloudGetClientes,
+  cloudGetEgresosByYear,
+  dashboardBounds,
+  cloudGetActivePedidos,
+  cloudWriteRecord,
+} from '@/lib/store-cloud';
 import { invalidateCloudCache } from '@/lib/cloud-cache';
 
-const api = vi.hoisted(() => ({ from: vi.fn(), filters: [] as unknown[][] }));
-vi.mock('@/lib/supabase', () => ({ supabase: { from: api.from } }));
+const api = vi.hoisted(() => ({ from: vi.fn(), rpc: vi.fn(), filters: [] as unknown[][] }));
+vi.mock('@/lib/supabase', () => ({ supabase: { from: api.from, rpc: api.rpc } }));
 beforeEach(() => {
   localStorage.clear();
   invalidateCloudCache();
@@ -38,6 +44,22 @@ function source(rows: { id: string }[]) {
     return query;
   });
 }
+it('round trips order fields and acronyms without leaking account or operation metadata', async () => {
+  const items = [{ descripcion: 'Gorras', cantidad: 10, precioUnitario: 100 }];
+  const row = { id: 'q', cliente_id: 'a', con_iva: true, uuid_cfdi: 'x', monto_total: 1160, items };
+  const local = { id: 'q', clienteId: 'a', conIVA: true, uuidCFDI: 'x', montoTotal: 1160, items };
+  api.rpc.mockResolvedValueOnce({
+    data: { ...row, updated_at: 'v2', user_id: 'owner', team_id: 'team', sync_operation: 'op' },
+  });
+  const result = await cloudWriteRecord('cotizaciones', { ...local, serverUpdatedAt: 'v1' }, 'op');
+  expect(api.rpc).toHaveBeenCalledWith('sync_write_record', {
+    p_table: 'cotizaciones',
+    p_record: row,
+    p_expected: 'v1',
+    p_operation: 'op',
+  });
+  expect(result).toEqual({ ...local, updatedAt: 'v2', serverUpdatedAt: 'v2' });
+});
 it('reads beyond the API cap, even when each page is smaller than the requested limit', async () => {
   const rows = Array.from({ length: 1201 }, (_, index) => ({ id: String(index).padStart(5, '0') }));
   source(rows);

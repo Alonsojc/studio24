@@ -32,11 +32,7 @@ export default function AjustesPage() {
   const [saved, setSaved] = useState(false);
   const [exported, setExported] = useState(false);
   const [imported, setImported] = useState(false);
-  const [notifPrefs, setNotifPrefs] = useState<NotifPrefs>(() =>
-    typeof window !== 'undefined'
-      ? getNotifPrefs()
-      : { enabled: false, facturasPendientes: true, checkIntervalMinutes: 60 },
-  );
+  const [notifPrefs, setNotifPrefs] = useState<NotifPrefs>(getNotifPrefs);
   const [notifPermission, setNotifPermission] = useState<NotificationPermission | 'unsupported'>(() =>
     typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'unsupported',
   );
@@ -53,9 +49,13 @@ export default function AjustesPage() {
   const fileRef = useRef<HTMLInputElement>(null);
 
   const reloadTeam = useCallback(async () => {
-    const [members, invites] = await Promise.all([getTeamMembers(), getPendingInvitations()]);
-    setTeamMembers(members);
-    setPendingInvites(invites);
+    try {
+      const [members, invites] = await Promise.all([getTeamMembers(), getPendingInvitations()]);
+      setTeamMembers(members);
+      setPendingInvites(invites);
+    } catch {
+      setInviteError('No se pudo actualizar la lista del equipo.');
+    }
   }, []);
 
   useEffect(() => {
@@ -145,7 +145,7 @@ export default function AjustesPage() {
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className={labelClass}>RFC</label>
                   <input
@@ -234,7 +234,7 @@ export default function AjustesPage() {
                   className={inputClass}
                 />
               </div>
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
                   <label className={labelClass}>Banco</label>
                   <input
@@ -288,7 +288,7 @@ export default function AjustesPage() {
                   <p className="text-xs text-neutral-400 mt-0.5">
                     {notifPermission === 'denied'
                       ? 'Permiso denegado — actívalo en la configuración del navegador'
-                      : 'Recibe alertas cuando tengas registros sin factura'}
+                      : 'Recibe alertas de entregas y facturas pendientes'}
                   </p>
                 </div>
                 <button
@@ -456,7 +456,7 @@ export default function AjustesPage() {
                       <button
                         onClick={async () => {
                           await cancelInvitation(inv.id);
-                          reloadTeam();
+                          await reloadTeam();
                         }}
                         className="text-xs text-neutral-400 hover:text-[#c72a09] transition-colors"
                         aria-label="Cancelar invitación"
@@ -514,7 +514,7 @@ export default function AjustesPage() {
                   } else {
                     setInviteMsg(`Invitación enviada a ${email}.`);
                     setInviteEmail('');
-                    reloadTeam();
+                    await reloadTeam();
                   }
                   setInviteSending(false);
                 }}
@@ -541,15 +541,21 @@ function CloudBackups() {
   const [testingRestore, setTestingRestore] = useState('');
   const [restoreChecks, setRestoreChecks] = useState<Record<string, string>>({});
 
+  const [listError, setListError] = useState(false);
   const loadBackups = async () => {
     setLoading(true);
-    const list = await listBackups();
-    setBackups(list);
-    setLoading(false);
+    setListError(false);
+    try {
+      setBackups(await listBackups());
+    } catch {
+      setListError(true);
+    } finally {
+      setLoading(false);
+    }
   };
 
   useEffect(() => {
-    loadBackups();
+    void loadBackups();
   }, []);
 
   const handleBackupNow = async () => {
@@ -559,7 +565,7 @@ function CloudBackups() {
     setBackupStatus(result);
     setBackupDone(result?.state === 'success');
     setTimeout(() => setBackupDone(false), 2000);
-    loadBackups();
+    await loadBackups();
   };
 
   const handleDownload = async (fileName: string) => {
@@ -649,6 +655,10 @@ function CloudBackups() {
       )}
       {loading ? (
         <p className="text-xs text-neutral-300 text-center py-4">Cargando...</p>
+      ) : listError ? (
+        <p role="alert" className="text-sm text-red-600">
+          No se pudieron consultar los respaldos.
+        </p>
       ) : backups.length === 0 ? (
         <p className="text-xs text-neutral-300 text-center py-4">No hay respaldos en la nube todavía</p>
       ) : (

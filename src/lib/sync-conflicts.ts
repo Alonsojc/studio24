@@ -1,6 +1,7 @@
 'use client';
 import { supabase } from './supabase';
 import { ACTIVE_USER_KEY } from './store';
+import { fromCloudRecord } from './store-cloud';
 import { getMyTeamId } from './teams';
 import { invalidateCloudCache } from './cloud-cache';
 import {
@@ -26,18 +27,7 @@ export async function readConflictRemote(entry: SyncQueueEntry): Promise<Version
     .maybeSingle();
   if (error) throw error;
   if (!data) return null;
-  const result: Record<string, unknown> = { serverUpdatedAt: data.updated_at };
-  for (const [key, value] of Object.entries(data)) {
-    if (['user_id', 'team_id', 'sync_operation'].includes(key)) continue;
-    const camel =
-      key === 'uuid_cfdi'
-        ? 'uuidCFDI'
-        : key === 'con_iva'
-          ? 'conIVA'
-          : key.replace(/_([a-z])/g, (_, letter) => letter.toUpperCase());
-    result[camel] = value;
-  }
-  return { ...result, id: entry.recordId } as VersionedRecord;
+  return fromCloudRecord<VersionedRecord>({ ...data, id: entry.recordId });
 }
 
 export async function resolveConflict(
