@@ -38,11 +38,12 @@ export default function ProductosPage() {
   const [form, setForm] = useState(emptyProducto());
   const [formSnapshot, setFormSnapshot] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
-  const [filterCat, setFilterCat] = useState<string>('all');
+  const [filterCat, setFilterCat] = useState<CategoriaProducto | 'all'>('all');
 
   const openNew = (cat?: CategoriaProducto) => {
     setEditingId(null);
-    const initial = { ...emptyProducto(), categoria: cat || ('bordado' as CategoriaProducto) };
+    const initial = emptyProducto();
+    if (cat) initial.categoria = cat;
     setForm(initial);
     setFormSnapshot(JSON.stringify(initial));
     setFormError(null);
@@ -92,7 +93,7 @@ export default function ProductosPage() {
         title="Productos y Precios"
         description={`${productos.filter((p) => p.activo).length} productos activos`}
         action={
-          <button onClick={() => openNew()} className={btnPrimary}>
+          <button onClick={() => openNew(filterCat === 'all' ? undefined : filterCat)} className={btnPrimary}>
             + Nuevo Producto
           </button>
         }
@@ -123,13 +124,7 @@ export default function ProductosPage() {
       {/* Products grouped by category */}
       {filtered.length === 0 ? (
         <div className="text-center py-20">
-          <p className="text-sm text-neutral-300 mb-3">Sin productos en esta categoria</p>
-          <button
-            onClick={() => openNew(filterCat !== 'all' ? (filterCat as CategoriaProducto) : undefined)}
-            className="text-[#c72a09] font-bold text-xs uppercase tracking-wide hover:underline"
-          >
-            + Agregar producto
-          </button>
+          <p className="text-sm text-neutral-500">Sin productos en esta categoría</p>
         </div>
       ) : (
         <div className="space-y-6">

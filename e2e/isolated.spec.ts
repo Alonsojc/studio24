@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
-import { todayString } from '../src/lib/business-date';
+import { addCalendarDays, todayString } from '../src/lib/business-date';
 
 const id = '10000000-0000-0000-0000-000000000001';
 const version = '2026-09-13T12:00:00Z';
@@ -28,7 +28,7 @@ async function isolate(page: Page, role: 'admin' | 'operador' | 'contador' = 'ad
     if (url.pathname.endsWith('/auth/v1/token')) data = session;
     else if (url.pathname.endsWith('/auth/v1/user')) data = user;
     else if (table === 'profiles') data = { id, email: user.email, role, nombre: 'Prueba' };
-    else if (table === 'team_members') data = { role, team_id: 'team-test' };
+    else if (table === 'team_members') data = url.searchParams.has('team_id') ? [] : { role, team_id: 'team-test' };
     else if (table === 'config') data = { nombre_negocio: 'Studio 24 Test', updated_at: version };
     else if (table === 'get_order_summary') data = { activeCount: 0, activeTotal: 0, statuses: {}, payments: {} };
     else if (table === 'get_customer_directory') data = { rows: [], total: 0, registered: 0 };
@@ -142,6 +142,111 @@ async function mockSalesList(page: Page, table: string, rows: () => Record<strin
   });
 }
 
+test('a double tap while the quote number is pending saves one quote', async ({ page }) => {
+  await login(page);
+  const writes: Record<string, unknown>[] = [];
+  await mockSalesList(page, 'cotizaciones', () => writes);
+  await page.route('**/rest/v1/rpc/sync_write_record', async (route) => {
+    const body = route.request().postDataJSON();
+    const row = { ...body.p_record, updated_at: new Date().toISOString() };
+    if (body.p_table === 'cotizaciones') writes.push(row);
+    await route.fulfill({ json: row });
+  });
+  let requests = 0;
+  const pending = Promise.withResolvers<void>();
+  await page.route('**/rest/v1/rpc/next_folio', async (route) => {
+    const number = ++requests;
+    await pending.promise;
+    await route.fulfill({ json: `COT-${number}` });
+  });
+  await page.goto('cotizador');
+  await page.getByPlaceholder('Ej: Gorras Premium').fill('Gorras');
+  await page.getByRole('spinbutton').nth(1).fill('100');
+  await page.getByRole('button', { name: 'Guardar Cotización', exact: true }).dblclick();
+  try {
+    await expect.poll(() => requests).toBeGreaterThan(0);
+    await expect(page.getByRole('button', { name: /Guardando/ })).toBeDisabled({ timeout: 2000 });
+  } finally {
+    pending.resolve();
+  }
+  await expect(page.getByRole('button', { name: 'Historial (1)' })).toBeVisible();
+  expect(requests).toBe(1);
+  await expect.poll(() => writes.length).toBe(1);
+  await expect(page.getByRole('button', { name: 'Guardada', exact: true })).toBeDisabled({ timeout: 2000 });
+  await page.getByPlaceholder('Nombre del contacto').fill('Segunda clienta');
+  await page.getByRole('button', { name: 'Guardar Cotización', exact: true }).click();
+  await expect.poll(() => writes.length).toBe(2);
+  expect(writes[1].id).not.toBe(writes[0].id);
+  expect(writes.map((q) => q.folio)).toEqual(['COT-1', 'COT-2']);
+  await page.getByRole('button', { name: 'Historial (2)' }).click();
+  await page.getByRole('button', { name: /COT-1/ }).click();
+  await page.getByRole('spinbutton').nth(1).fill('125');
+  await page.getByRole('button', { name: /Actualizar COT-1/ }).click();
+  await expect.poll(() => writes.length).toBe(3);
+  expect(writes[2]).toMatchObject({ id: writes[0].id, total: 125, folio: 'COT-1' });
+  expect(requests).toBe(2);
+});
+
+test('the dashboard and calendar agree on deliveries across Mexico City midnight', async ({ page }) => {
+  await login(page);
+  await page.clock.setFixedTime(new Date('2026-12-12T05:59:59Z'));
+  const day = '2026-12-11';
+  const orders = [-1, 0, 1].map((offset) =>
+    salesOrder({
+      id: `delivery-${offset}`,
+      descripcion: `Entrega ${offset}`,
+      fecha_entrega: addCalendarDays(day, offset),
+    }),
+  );
+  await mockSalesList(page, 'pedidos', () => orders);
+  await page.goto('./');
+  await expect(page.getByText('1 pedido vencido', { exact: true })).toBeVisible({ timeout: 3000 });
+  await expect(page.getByText(/Entrega 0 · Entrega:/)).toBeVisible();
+  await page.goto('agenda');
+  await expect(page.getByText(/3 entregas programadas · 1 vencida/)).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 800 });
+  const today = page.getByRole('button', { name: 'Hoy', exact: true });
+  await expect(today).toBeInViewport({ ratio: 1 });
+  const delivery = page.getByRole('link', { name: /Entrega 0/ });
+  await expect(delivery).toHaveAttribute('href', /pedidos\?pedido=delivery-0/, { timeout: 2000 });
+  await page.getByRole('button', { name: 'Mes siguiente' }).click();
+  await expect(page.getByText('Enero 2027')).toBeVisible();
+  await today.click();
+  await expect(page.getByRole('button', { name: /11 de diciembre.*1 entrega/i })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
+  await delivery.click();
+  await expect(page).toHaveURL(/pedidos\?pedido=delivery-0/);
+  await page.clock.setFixedTime(new Date('2026-12-12T06:00:00Z'));
+  await page.goto('./');
+  await expect(page.getByText('2 pedidos vencidos', { exact: true })).toBeVisible();
+});
+
+test('a single linked order shows its actual balance without empty portfolio totals', async ({ page }) => {
+  await login(page);
+  const order = salesOrder({ monto_pagado: 600, estado_pago: 'parcial' });
+  await mockSalesList(page, 'pedidos', () => [order]);
+  await page.goto('pedidos?pedido=fixture-order');
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect(page.getByRole('button', { name: 'Más acciones' })).toBeInViewport({ ratio: 1, timeout: 2000 });
+  await page.setViewportSize({ width: 1280, height: 844 });
+  await page.getByRole('button', { name: 'Pagos', exact: true }).click();
+  await expect(page.getByRole('cell', { name: '$560.00', exact: true })).toBeVisible();
+  await expect(page.getByText('0 pedidos', { exact: true })).toHaveCount(0, { timeout: 2000 });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByText('Por cobrar: $560.00', { exact: true })).toBeInViewport();
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const amount of ['$1,160.00', '$600.00', '$560.00']) {
+      await expect(page.locator('tbody td').filter({ hasText: amount })).toBeInViewport({ ratio: 1 });
+    }
+    await page.getByRole('button', { name: 'Más acciones' }).click();
+    await expect(page.getByRole('button', { name: 'Imprimir orden' })).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Escape');
+  }
+});
+
 test('converts the saved quote, not the customer currently selected in the form', async ({ page }) => {
   await login(page);
   const quote = {
@@ -187,6 +292,59 @@ test('converts the saved quote, not the customer currently selected in the form'
   await expect(page).toHaveURL(/pedidos\?pedido=fixture-order/);
   await expect(page.getByText('Pedido de prueba A', { exact: true }).first()).toBeVisible();
   expect(conversions).toBe(1);
+});
+
+test('waits for a new customer before converting a quote with a handwritten name', async ({ page }) => {
+  await login(page, 'operador');
+  const quote = {
+    id: 'manual',
+    folio: 'COT-MANUAL',
+    cliente_nombre: 'Ana Luna',
+    cliente_id: null,
+    items: salesItems,
+    subtotal: 1000,
+    con_iva: true,
+    iva: 160,
+    total: 1160,
+    created_at: version,
+    updated_at: version,
+  };
+  await mockSalesList(page, 'cotizaciones', () => [quote]);
+  const pending = Promise.withResolvers<void>();
+  let customerId = '';
+  const calls: string[] = [];
+  await page.route('**/rest/v1/rpc/sync_write_record', async (route) => {
+    const { p_record, p_table } = route.request().postDataJSON();
+    if (p_table === 'clientes') {
+      customerId = p_record.id;
+      await pending.promise;
+      calls.push('customer');
+    }
+    await route.fulfill({ json: { ...p_record, updated_at: version } });
+  });
+  await page.route('**/rest/v1/rpc/convert_quote_to_order', async (route) => {
+    calls.push('order');
+    expect(customerId).toBeTruthy();
+    expect(route.request().postDataJSON().p_client).toBe(customerId);
+    await route.fulfill({ json: { quote, order: salesOrder({ cliente_id: customerId }), created: true } });
+  });
+  await page.goto('cotizador');
+  await page.getByRole('button', { name: 'Historial (1)' }).click();
+  await page.getByRole('button', { name: 'Crear pedido', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: /Crear pedido/ });
+  await dialog.getByRole('combobox').selectOption('__new__');
+  const customer = page.getByRole('dialog', { name: 'Nuevo cliente' });
+  await expect(customer.getByLabel('Nombre')).toHaveValue('Ana Luna');
+  await customer.getByRole('button', { name: 'Agregar cliente' }).click();
+  try {
+    await dialog.getByRole('button', { name: 'Crear pedido' }).click();
+    await expect(dialog.getByRole('button', { name: /Confirmando/ })).toBeDisabled({ timeout: 2000 });
+    expect(calls).toEqual([]);
+  } finally {
+    pending.resolve();
+  }
+  await expect(page.getByRole('link', { name: 'Ver pedido' })).toBeVisible();
+  expect(calls).toEqual(['customer', 'order']);
 });
 
 test('links a receipt already counted on the order without registering cash again', async ({ page }) => {
@@ -297,8 +455,8 @@ test('a fresh login loads confirmed dashboard balances without waiting for recur
     {
       id: 'new-device-income',
       fecha: todayString(),
-      monto_total: 815,
-      monto: 815,
+      monto_total: 114841.15,
+      monto: 114841.15,
       iva: 0,
       cliente_id: '',
       descripcion: 'Ingreso de primera carga',
@@ -311,7 +469,12 @@ test('a fresh login loads confirmed dashboard balances without waiting for recur
     await page.getByPlaceholder('Contraseña').fill('isolated-test-password');
     await page.getByRole('button', { name: /iniciar sesión/i }).click();
     await expect(page.getByRole('heading', { name: /dashboard/i })).toBeVisible();
-    await expect(page.getByText('$815.00', { exact: true }).first()).toBeVisible();
+    const amount = page.getByText('$114,841.15', { exact: true }).first();
+    await expect(amount).toBeVisible();
+    for (const width of [320, 390, 1024, 1280]) {
+      await page.setViewportSize({ width, height: 850 });
+      expect(await amount.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    }
   } finally {
     release();
   }
@@ -350,6 +513,68 @@ test('static build renders login without runtime exceptions', async ({ page }) =
   await expect(page.getByPlaceholder('Email')).toBeVisible();
   expect(errors).toEqual([]);
 });
+test('pressing Enter twice during login starts only one session', async ({ page }) => {
+  await isolate(page);
+  const release = Promise.withResolvers<void>();
+  let attempts = 0;
+  await page.route('**/auth/v1/token?*', async (route) => {
+    attempts++;
+    await release.promise;
+    await route.fallback();
+  });
+  await page.goto('./');
+  await page.getByPlaceholder('Email').fill('test@example.invalid');
+  const password = page.getByPlaceholder('Contraseña');
+  await password.fill('isolated-test-password');
+  try {
+    await password.press('Enter');
+    await expect(page.getByRole('button', { name: /Cargando/ })).toBeDisabled({ timeout: 3000 });
+    await password.press('Enter');
+  } finally {
+    release.resolve();
+  }
+  await expect(page.getByRole('link', { name: /^ajustes$/i })).toBeVisible();
+  expect(attempts).toBe(1);
+});
+test('operator can add a customer without leaving an order, a quote or a design', async ({ page }) => {
+  await login(page, 'operador');
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const route of ['pedidos', 'cotizador', 'disenos']) {
+    await page.goto(route);
+    if (route === 'pedidos') await page.getByRole('button', { name: '+ Nuevo', exact: true }).click();
+    if (route === 'disenos') await page.getByRole('button', { name: /Nuevo Diseño/i }).click();
+    const description = page.getByPlaceholder(/Ej: 20 playeras|Ej: Gorras Premium|Ej: Logo Empresa ABC/);
+    await description.fill('Gorras para el equipo');
+    const customers = page.getByRole('combobox', { name: /^(Seleccionar cliente|Cliente)$/i });
+    await customers.selectOption('__new__');
+    const dialog = page.getByRole('dialog', { name: 'Nuevo cliente', exact: true });
+    await expect(dialog).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(dialog).not.toBeVisible();
+    await customers.selectOption('__new__');
+    const name = 'Clienta de ' + route;
+    await dialog.getByLabel('Nombre').fill(name);
+    await dialog.getByLabel(/Teléfono/).fill('5550100');
+    await dialog.getByRole('button', { name: 'Agregar cliente' }).click();
+    await expect(customers.locator('option:checked')).toContainText(name);
+    await expect(description).toHaveValue('Gorras para el equipo');
+    expect(page.context().pages()).toHaveLength(1);
+  }
+  await page.goto('clientes');
+  await expect(page.getByText('No tienes permiso para abrir esta sección')).toBeVisible();
+});
+
+test('an empty account makes no invoice success claim and keeps one way to add income', async ({ page }) => {
+  await login(page, 'contador');
+  await expect(page.getByText(/Todos los registros mayores/)).toHaveCount(0, { timeout: 2000 });
+  await page.goto('ingresos');
+  const add = page.getByRole('button', { name: /(Nuevo|Agregar) ingreso/i });
+  await expect(add).toHaveCount(1, { timeout: 2000 });
+  await add.click();
+  await page.getByRole('combobox', { name: 'Cliente', exact: true }).selectOption('__new__');
+  await expect(page.getByRole('dialog', { name: 'Nuevo cliente' })).toBeVisible();
+});
+
 test('operator cannot enter financial pages', async ({ page }) => {
   await login(page, 'operador');
   await page.goto('ingresos');
@@ -695,7 +920,55 @@ test('PDF exports remain available after dependency security updates', async ({ 
     expect(bytes.length).toBeGreaterThan(1000);
   };
   await page.goto('cotizador');
-  await downloadPdf('cotizacion', () => page.getByRole('button', { name: 'Descargar PDF', exact: true }).click());
+  const download = page.getByRole('button', { name: 'Descargar PDF', exact: true });
+  await expect(download).toBeDisabled({ timeout: 2500 });
+  await page.getByPlaceholder('Ej: Gorras Premium').fill('Gorras bordadas');
+  await page.getByRole('spinbutton').nth(0).fill('10');
+  await page.getByRole('spinbutton').nth(1).fill('100');
+  await page.getByRole('checkbox', { name: /Incluir IVA/ }).check();
+  await page.getByRole('button', { name: 'USD', exact: true }).click();
+  const rate = page.getByRole('spinbutton').last();
+  await rate.fill('0');
+  await expect(download).toBeDisabled();
+  await expect(page.getByText(/∞|NaN/)).toHaveCount(0);
+  await rate.fill('17.5');
+  await page.setViewportSize({ width: 320, height: 800 });
+  for (const name of ['Cantidad', 'Precio']) {
+    const field = page.getByRole('spinbutton', { name });
+    expect(await field.evaluate((el) => el.clientWidth >= el.scrollWidth && el.clientWidth > 0)).toBe(true);
+  }
+  await expect(page.getByText(/USD.*66[.]29/).first()).toBeVisible();
+  await page.getByPlaceholder('Ej: Gorras Premium').evaluate((el) => el.scrollIntoView({ block: 'center' }));
+  const amountLink = page.getByRole('link', { name: /Total MXN.*1,160.00/ });
+  await expect(amountLink).toBeInViewport({ ratio: 1, timeout: 2000 });
+  await amountLink.click();
+  await expect(download).toBeInViewport({ ratio: 1 });
+  await downloadPdf('cotizacion', () => download.click());
+  const content = (await readFile(testInfo.outputPath('cotizacion.pdf'))).toString('latin1');
+  for (const word of ['Gorras bordadas', '1,000.00', '160.00', '1,160.00', 'MXN', 'USD', '66.29', '17.5'])
+    expect(content).toContain(word);
+  await page.evaluate(() => {
+    Object.defineProperty(navigator, 'clipboard', {
+      value: {
+        writeText: async (text: string) => {
+          document.body.dataset.copied = text;
+        },
+      },
+    });
+    window.open = (url) => {
+      document.body.dataset.draft = new URL(String(url)).searchParams.get('text') || '';
+      return null;
+    };
+  });
+  await page.getByRole('button', { name: 'Copiar texto' }).click();
+  await page.getByRole('button', { name: 'WhatsApp', exact: true }).click();
+  for (const key of ['copied', 'draft']) {
+    const message = await page.locator('body').getAttribute('data-' + key);
+    expect(message).toContain('Total: $1,160.00 MXN');
+    expect(message).toContain('Referencia USD $66.29 · 17.5 MXN/USD');
+    expect(message).not.toMatch(/adjunt|PDF/i);
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('fiscal');
   await downloadPdf('fiscal', () => page.getByRole('button', { name: 'PDF', exact: true }).click());
   await page.goto('pedidos');
@@ -964,8 +1237,18 @@ test('reports reserve only earned net receipts and show outstanding advances sep
   await expect(page.getByText('$400.00', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('$40.00', { exact: true }).first()).toBeVisible();
   await expect(page.getByText('$8.00', { exact: true }).first()).toBeVisible();
+  await expect(page.getByText('2 ingresos', { exact: true })).toBeVisible({ timeout: 2000 });
+  await expect(page.getByText(/ventas del año|promedio por venta/i)).toHaveCount(0);
+  await expect(page.getByText('Ingreso promedio')).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('operating-report-desktop.png'), fullPage: true });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.screenshot({ path: testInfo.outputPath('operating-report-mobile.png'), fullPage: true });
+  await page.setViewportSize({ width: 320, height: 844 });
+  for (const title of ['Ingresos por concepto', 'Egresos por categoría']) {
+    const section = page.getByRole('region', { name: title });
+    await section.scrollIntoViewIfNeeded();
+    await expect(section.getByText('100%')).toBeInViewport({ ratio: 1 });
+    await expect(section.getByText(title.startsWith('I') ? '$1,500.00' : '$116.00')).toBeInViewport({ ratio: 1 });
+  }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

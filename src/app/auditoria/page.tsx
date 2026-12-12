@@ -140,7 +140,7 @@ export default function AuditoriaPage() {
           <div className="w-6 h-6 border-2 border-[#c72a09] border-t-transparent rounded-full animate-spin" />
         </div>
       ) : entries.length === 0 ? (
-        <EmptyState title="Sin eventos" description="Todavía no hay cambios registrados en audit_log." />
+        <EmptyState title="Sin eventos" description="No hay cambios con estos filtros." />
       ) : (
         <div className="bg-white rounded-2xl border border-neutral-100 overflow-x-auto">
           <table className="w-full text-sm min-w-[900px]">

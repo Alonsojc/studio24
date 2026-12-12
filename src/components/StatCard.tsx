@@ -16,7 +16,7 @@ const valueColors = {
 
 export default function StatCard({ label, value, subtitle, accent, color, href }: StatCardProps) {
   const valueColor = color && color !== 'default' ? valueColors[color] : null;
-  const className = `block rounded-2xl p-4 sm:p-6 transition-all ${
+  const className = `block @container rounded-2xl p-4 sm:p-6 transition-all ${
     href
       ? 'hover:-translate-y-0.5 hover:shadow-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[#c72a09]/40'
       : ''
@@ -32,7 +32,7 @@ export default function StatCard({ label, value, subtitle, accent, color, href }
         {label}
       </p>
       <p
-        className={`text-2xl sm:text-[28px] font-black tracking-[-0.03em] mt-2 ${
+        className={`text-[clamp(1rem,12cqi,1.75rem)] [overflow-wrap:anywhere] font-black tracking-[-0.03em] mt-2 ${
           valueColor || (accent ? 'text-white' : 'text-[#0a0a0a]')
         }`}
       >

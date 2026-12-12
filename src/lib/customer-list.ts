@@ -85,7 +85,7 @@ export function selectCustomers(
           return right.pendingCents - left.pendingCents || alphabetical;
         case 'active-orders':
           return right.activeOrderCount - left.activeOrderCount || alphabetical;
-        default:
+        case 'name-asc':
           return alphabetical;
       }
     });

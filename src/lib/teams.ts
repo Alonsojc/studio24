@@ -40,13 +40,18 @@ export interface TeamMember {
 export async function getTeamMembers(): Promise<TeamMember[]> {
   const teamId = await getMyTeamId();
   if (!teamId) return [];
-  const { data: members } = await supabase
+  const { data: members, error: membersError } = await supabase
     .from('team_members')
     .select('user_id, role, joined_at')
     .eq('team_id', teamId);
+  if (membersError) throw membersError;
   if (!members || members.length === 0) return [];
   const ids = members.map((m) => m.user_id);
-  const { data: profiles } = await supabase.from('profiles').select('id, email, nombre').in('id', ids);
+  const { data: profiles, error: profilesError } = await supabase
+    .from('profiles')
+    .select('id, email, nombre')
+    .in('id', ids);
+  if (profilesError) throw profilesError;
   const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
   return members.map((m) => ({
     user_id: m.user_id,
@@ -65,12 +70,13 @@ export interface PendingInvitation {
 }
 
 export async function getPendingInvitations(): Promise<PendingInvitation[]> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('invitations')
     .select('id, email, role, created_at')
     .eq('accepted', false)
     .order('created_at', { ascending: false });
-  return (data || []) as PendingInvitation[];
+  if (error) throw error;
+  return data || [];
 }
 
 export async function cancelInvitation(id: string): Promise<void> {

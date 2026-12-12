@@ -34,48 +34,9 @@ import type {
 
 // --- Mappers: camelCase <-> snake_case ---
 
-// Manual overrides for keys that don't convert cleanly
-const SNAKE_OVERRIDES: Record<string, string> = {
-  uuidCFDI: 'uuid_cfdi',
-  xmlUrl: 'xml_url',
-  pdfUrl: 'pdf_url',
-  logoUrl: 'logo_url',
-  createdAt: 'created_at',
-  updatedAt: 'updated_at',
-  trackingToken: 'tracking_token',
-  clienteId: 'cliente_id',
-  pedidoId: 'pedido_id',
-  proveedorId: 'proveedor_id',
-  montoTotal: 'monto_total',
-  formaPago: 'forma_pago',
-  numeroFactura: 'numero_factura',
-  precioUnitario: 'precio_unitario',
-  costoMateriales: 'costo_materiales',
-  estadoPago: 'estado_pago',
-  montoPagado: 'monto_pagado',
-  inventarioUsado: 'inventario_usado',
-  archivoDiseno: 'archivo_diseno',
-  fechaPedido: 'fecha_pedido',
-  fechaEntrega: 'fecha_entrega',
-  fechaEntregaReal: 'fecha_entrega_real',
-  diaDelMes: 'dia_del_mes',
-  stockMinimo: 'stock_minimo',
-  conIVA: 'con_iva',
-  clienteNombre: 'cliente_nombre',
-  clienteEmpresa: 'cliente_empresa',
-  nombreNegocio: 'nombre_negocio',
-  numeroCuenta: 'numero_cuenta',
-  regimenFiscal: 'regimen_fiscal',
-  codigoPostal: 'codigo_postal',
-  soloFiscal: 'solo_fiscal',
-};
-
-// Reverse overrides for keys whose camelCase form doesn't follow the
-// simple snake_case → camelCase rule (acronyms, etc.)
-const CAMEL_OVERRIDES: Record<string, string> = {
-  uuid_cfdi: 'uuidCFDI',
-  con_iva: 'conIVA',
-};
+// Only acronyms need a different spelling in the database.
+const SNAKE_OVERRIDES: Record<string, string> = { uuidCFDI: 'uuid_cfdi', conIVA: 'con_iva' };
+const CAMEL_OVERRIDES = Object.fromEntries(Object.entries(SNAKE_OVERRIDES).map(([key, value]) => [value, key]));
 
 function toSnake(obj: Record<string, unknown>): Record<string, unknown> {
   const result: Record<string, unknown> = {};
@@ -90,7 +51,7 @@ function toSnake(obj: Record<string, unknown>): Record<string, unknown> {
 function toCamel<T>(obj: Record<string, unknown>): T {
   const result: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(obj)) {
-    if (key === 'user_id' || key === 'team_id') continue; // scoping columns stay server-side
+    if (key === 'user_id' || key === 'team_id' || key === 'sync_operation') continue;
     const camelKey = CAMEL_OVERRIDES[key] || key.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
     result[camelKey] = value;
   }

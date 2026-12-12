@@ -5,7 +5,9 @@ import { generarEgresosRecurrentes } from '@/lib/recurrentes';
 import { restoreFromIDB, syncAllToIDB } from '@/lib/db';
 import { getPedidos } from '@/lib/store';
 import { formatDate } from '@/lib/helpers';
-import { addCalendarDays, todayString } from '@/lib/business-date';
+import { canNotify, getNotifPrefs } from '@/lib/notifications';
+import { todayString } from '@/lib/business-date';
+import { deliveryWindow } from '@/lib/production-capacity';
 import { autoBackupIfDue } from '@/lib/auto-backup';
 import { useRole } from './RoleProvider';
 import { reportError } from '@/lib/sentry';
@@ -13,31 +15,18 @@ import { reportError } from '@/lib/sentry';
 const NOTIF_KEY = 'bordados_last_notif';
 
 function checkPedidosNotification() {
-  if (!('Notification' in window)) return;
+  if (!canNotify() || !getNotifPrefs().enabled) return;
 
   // Only notify once per day
   const today = todayString();
   if (localStorage.getItem(NOTIF_KEY) === today) return;
 
-  const pedidos = getPedidos();
-  const nextTwoDays = addCalendarDays(today, 2);
-  const activos = pedidos.filter((p) => p.estado !== 'entregado' && p.estado !== 'cancelado');
-  const porVencer = activos.filter((p) => p.fechaEntrega >= today && p.fechaEntrega <= nextTwoDays);
-  const vencidos = activos.filter((p) => p.fechaEntrega && p.fechaEntrega < today);
+  const { porVencer, vencidos } = deliveryWindow(getPedidos(), today);
 
   if (porVencer.length === 0 && vencidos.length === 0) return;
 
-  if (Notification.permission === 'granted') {
-    sendNotification(porVencer, vencidos);
-    localStorage.setItem(NOTIF_KEY, today);
-  } else if (Notification.permission !== 'denied') {
-    Notification.requestPermission().then((perm) => {
-      if (perm === 'granted') {
-        sendNotification(porVencer, vencidos);
-        localStorage.setItem(NOTIF_KEY, today);
-      }
-    });
-  }
+  sendNotification(porVencer, vencidos);
+  localStorage.setItem(NOTIF_KEY, today);
 }
 
 function sendNotification(porVencer: ReturnType<typeof getPedidos>, vencidos: ReturnType<typeof getPedidos>) {
@@ -95,7 +84,7 @@ export default function SeedData() {
     checkPedidosNotification();
 
     // Auto-backup semanal a Supabase Storage
-    if (role === 'admin') autoBackupIfDue();
+    if (role === 'admin') void autoBackupIfDue();
     return () => {
       cancelled = true;
     };

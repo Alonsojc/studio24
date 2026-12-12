@@ -10,7 +10,7 @@ import { mergeCloudList, readLocalArray, readSyncQueue, writeLocalJSON, type Ver
 import type { Cotizacion, FormaPago, Ingreso, Pedido } from './types';
 
 type Row = Record<string, unknown>;
-type RecordRef = { table: 'cotizaciones' | 'ingresos' | 'pedidos'; id: string };
+type RecordRef = { table: 'clientes' | 'cotizaciones' | 'ingresos' | 'pedidos'; id: string };
 
 function confirmedVersion(record: VersionedRecord): string {
   if (!record.serverUpdatedAt || record.updatedAt !== record.serverUpdatedAt)
@@ -59,7 +59,10 @@ function cacheSalesRows(key: string, rows: Row[]) {
 export async function convertQuote(quote: Cotizacion, clientId: string) {
   const result = await salesRpc<{ quote: Row; order: Row; created: boolean }>(
     'convert_quote_to_order',
-    [{ table: 'cotizaciones', id: quote.id }],
+    [
+      { table: 'cotizaciones', id: quote.id },
+      { table: 'clientes', id: clientId },
+    ],
     () => ({ p_quote: quote.id, p_client: clientId, p_expected: confirmedVersion(quote) }),
     (data) => {
       cacheSalesRows(KEYS.cotizaciones, [data.quote]);

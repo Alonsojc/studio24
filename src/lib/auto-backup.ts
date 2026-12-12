@@ -112,13 +112,14 @@ export async function listBackups(): Promise<{ name: string; date: string; size:
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return [];
+  if (!user) throw new Error('Inicia sesión para consultar los respaldos.');
 
   const { data: files, error } = await supabase.storage
     .from(BUCKET)
     .list(user.id, { sortBy: { column: 'created_at', order: 'desc' } });
 
-  if (error || !files) return [];
+  if (error) throw error;
+  if (!files) throw new Error('No se pudieron consultar los respaldos.');
 
   return files
     .filter((f) => isSafeBackupFileName(f.name))

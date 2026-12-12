@@ -11,6 +11,7 @@ import { getClientes, getIngresos } from '@/lib/store';
 import { cloudGetClientes, cloudGetIngresosByYear, cloudGetPedidoById } from '@/lib/store-cloud';
 import { addPedido, updatePedido, deletePedido } from '@/lib/store-sync';
 import { useCloudStore } from '@/lib/useCloudStore';
+import CustomerSelect from '@/components/CustomerSelect';
 import Pagination from '@/components/Pagination';
 import { usePedidoPage, type OrderScope } from '@/lib/usePedidoPage';
 import { Pedido, EstadoPedido, EstadoPago, ConceptoIngreso } from '@/lib/types';
@@ -37,20 +38,14 @@ import PhotoGallery from '@/components/PhotoGallery';
 import OrderIncomeModal from '@/components/OrderIncomeModal';
 import { useRole } from '@/components/RoleProvider';
 import { inputClass, labelClass, btnPrimary, btnSecondary } from '@/lib/styles';
+import { isPedidoOverdue } from '@/lib/production-capacity';
 import { createTrackingToken, publicTrackingUrl } from '@/lib/tracking';
 import { flushPendingSync } from '@/lib/sync-flush';
 import { readSyncQueue } from '@/lib/sync-queue';
 import { normalizeWhatsAppPhone, whatsappUrl } from '@/lib/whatsapp';
 
 const conceptos: ConceptoIngreso[] = ['solo_bordado', 'bordado_y_prenda', 'diseno', 'reparacion', 'otro'];
-const pipeline: { estado: EstadoPedido; label: string; emoji: string }[] = [
-  { estado: 'pendiente', label: 'Pendiente', emoji: '📋' },
-  { estado: 'diseno', label: 'En Diseño', emoji: '🎨' },
-  { estado: 'aprobado', label: 'Aprobado', emoji: '✅' },
-  { estado: 'en_maquina', label: 'En Máquina', emoji: '🧵' },
-  { estado: 'terminado', label: 'Terminado', emoji: '📦' },
-  { estado: 'entregado', label: 'Entregado', emoji: '🤝' },
-];
+const pipeline: EstadoPedido[] = ['pendiente', 'diseno', 'aprobado', 'en_maquina', 'terminado', 'entregado'];
 
 const emptyChecklist = {
   archivoListo: false,
@@ -122,11 +117,12 @@ export default function Page() {
 }
 
 function PedidosPage({ selectedId }: { selectedId: string }) {
-  const year = Number(todayString().slice(0, 4));
+  const today = todayString();
+  const year = Number(today.slice(0, 4));
   const [page, setPage] = useState(0);
   const [scope, setScope] = useState<OrderScope>('active');
   const { data: orderPage, reload: reloadPedidos, loading: ordersLoading } = usePedidoPage(scope, page, selectedId);
-  const pedidosRaw = orderPage.rows;
+  const focused = selectedId ? orderPage.rows[0] : undefined;
   const { data: clientes, reload: reloadClientes } = useCloudStore(getClientes, cloudGetClientes, 'bordados_clientes');
   const { data: ingresos, reload: reloadIngresos } = useCloudStore(
     getIngresos,
@@ -134,11 +130,7 @@ function PedidosPage({ selectedId }: { selectedId: string }) {
     'bordados_ingresos',
     [year],
   );
-  const pedidos = [...pedidosRaw].sort((a, b) => {
-    if (a.urgente && !b.urgente) return -1;
-    if (!a.urgente && b.urgente) return 1;
-    return b.fechaPedido.localeCompare(a.fechaPedido);
-  });
+  const pedidos = orderPage.rows;
   const reload = () => {
     reloadPedidos();
     reloadClientes();
@@ -155,7 +147,6 @@ function PedidosPage({ selectedId }: { selectedId: string }) {
   const [incomeNotice, setIncomeNotice] = useState('');
   const [tracking, setTracking] = useState<{ order: Pedido; link?: string; url?: string; error?: string } | null>(null);
   const { role } = useRole();
-  const pagedPedidos = pedidos;
   const formTotal = calculatePedidoTotal(form);
   const formPaid = calculatePedidoPaidAmount(form);
 
@@ -181,14 +172,12 @@ function PedidosPage({ selectedId }: { selectedId: string }) {
       return;
     }
     setFormError(null);
-    const montoTotal = calculatePedidoTotal(form);
-    const montoPagado = calculatePedidoPaidAmount(form);
-    const estadoPago = calculateEstadoPago(montoTotal, montoPagado);
+    const estadoPago = calculateEstadoPago(formTotal, formPaid);
     const data: Pedido = {
       ...(form as Pedido),
       id: editingId || uuid(),
-      montoTotal,
-      montoPagado,
+      montoTotal: formTotal,
+      montoPagado: formPaid,
       estadoPago,
       trackingToken: (form as Pedido).trackingToken || createTrackingToken(),
       createdAt: editingId ? (form as Pedido).createdAt : new Date().toISOString(),
@@ -403,8 +392,8 @@ function PedidosPage({ selectedId }: { selectedId: string }) {
     reload();
   };
   const nextEstado = (current: EstadoPedido): EstadoPedido | null => {
-    const idx = pipeline.findIndex((s) => s.estado === current);
-    return idx >= 0 && idx < pipeline.length - 1 ? pipeline[idx + 1].estado : null;
+    const idx = pipeline.indexOf(current);
+    return idx >= 0 && idx < pipeline.length - 1 ? pipeline[idx + 1] : null;
   };
   const clienteName = (id: string) => clientes.find((c) => c.id === id)?.nombre || 'Sin cliente';
 
@@ -475,20 +464,26 @@ function PedidosPage({ selectedId }: { selectedId: string }) {
         </p>
       )}
 
+      {pedidos.length === 0 && !selectedId && (
+        <p role="status" className="py-6 text-sm text-neutral-600">
+          {ordersLoading ? 'Consultando pedidos…' : scope === 'active' ? 'Sin pedidos activos' : 'Sin pedidos'}
+        </p>
+      )}
       {/* Pipeline View */}
       {view === 'pipeline' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
-          {pipeline.map((col) => {
-            const items = pedidos.filter((p) => p.estado === col.estado);
+        <div className="grid grid-cols-1 md:grid-cols-3 2xl:grid-cols-6 gap-3">
+          {pipeline.map((estado) => {
+            const items = pedidos.filter((p) => p.estado === estado);
+            const count = selectedId ? items.length : (orderPage.summary.statuses[estado] ?? items.length);
+            if (!items.length && !count) return null;
             return (
-              <div key={col.estado} className="bg-neutral-50 rounded-2xl p-3 min-h-[200px]">
+              <div key={estado} className="min-w-0 bg-neutral-50 rounded-2xl p-3 [overflow-wrap:anywhere]">
                 <div className="flex items-center gap-2 mb-3 px-1">
-                  <span className="text-sm">{col.emoji}</span>
                   <span className="text-[10px] font-bold tracking-[0.08em] text-neutral-400 uppercase">
-                    {col.label}
+                    {estadoPedidoLabel(estado)}
                   </span>
-                  <span className="ml-auto text-[10px] font-bold text-neutral-300 bg-white rounded-full w-5 h-5 flex items-center justify-center">
-                    {orderPage.summary.statuses[col.estado] || 0}
+                  <span className="ml-auto text-[10px] font-bold text-neutral-600 bg-white rounded-full min-w-5 px-1 h-5 flex items-center justify-center">
+                    {count}
                   </span>
                 </div>
                 <div className="space-y-2">
@@ -535,7 +530,7 @@ function PedidosPage({ selectedId }: { selectedId: string }) {
                       )}
                       {p.fechaEntrega && (
                         <p
-                          className={`text-[10px] mt-1 font-semibold ${p.fechaEntrega < todayString() && !['entregado', 'cancelado'].includes(p.estado) ? 'text-red-500' : 'text-neutral-300'}`}
+                          className={`text-[10px] mt-1 font-semibold ${isPedidoOverdue(p, today) ? 'text-red-500' : 'text-neutral-300'}`}
                         >
                           Entrega: {formatDate(p.fechaEntrega)}
                         </p>
@@ -616,164 +611,135 @@ function PedidosPage({ selectedId }: { selectedId: string }) {
       )}
 
       {/* List View */}
-      {view === 'lista' &&
-        (pedidos.length === 0 ? (
-          <div className="text-center py-20">
-            <p className="text-sm text-neutral-300">Sin pedidos</p>
-            <button
-              onClick={openNew}
-              className="text-[#c72a09] font-bold text-xs uppercase tracking-wide hover:underline mt-3"
-            >
-              + Crear pedido
-            </button>
-          </div>
-        ) : (
-          <div className="bg-white rounded-2xl border border-neutral-100 overflow-x-auto">
-            <table className="w-full text-sm min-w-[760px]">
-              <thead>
-                <tr className="border-b border-neutral-100">
-                  <th className="px-5 py-4 text-left text-[10px] font-bold tracking-[0.1em] text-neutral-400 uppercase">
-                    Pedido
+      {view === 'lista' && pedidos.length > 0 && (
+        <div className="bg-white rounded-2xl border border-neutral-100">
+          <table className="w-full text-sm max-xl:block">
+            <thead className="max-xl:sr-only">
+              <tr className="border-b border-neutral-100 text-left text-[10px] tracking-wider text-neutral-500 uppercase">
+                {['Pedido', 'Cliente', 'Estado', 'Pago', 'Monto', 'Entrega', ''].map((label) => (
+                  <th key={label} className={`px-3 py-4 ${label === 'Monto' ? 'text-right' : ''}`}>
+                    {label}
                   </th>
-                  <th className="px-5 py-4 text-left text-[10px] font-bold tracking-[0.1em] text-neutral-400 uppercase">
-                    Cliente
-                  </th>
-                  <th className="px-5 py-4 text-left text-[10px] font-bold tracking-[0.1em] text-neutral-400 uppercase">
-                    Estado
-                  </th>
-                  <th className="px-5 py-4 text-left text-[10px] font-bold tracking-[0.1em] text-neutral-400 uppercase">
-                    Pago
-                  </th>
-                  <th className="px-5 py-4 text-right text-[10px] font-bold tracking-[0.1em] text-neutral-400 uppercase">
-                    Monto
-                  </th>
-                  <th className="px-5 py-4 text-left text-[10px] font-bold tracking-[0.1em] text-neutral-400 uppercase">
-                    Entrega
-                  </th>
-                  <th className="px-5 py-4"></th>
-                </tr>
-              </thead>
-              <tbody>
-                {pagedPedidos.map((p) => (
-                  <tr key={p.id} className="border-b border-neutral-50 hover:bg-neutral-50/50">
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-2">
-                        {p.urgente && <span className="w-2 h-2 rounded-full bg-[#c72a09] shrink-0" />}
-                        <div>
-                          <span className="font-semibold text-[#0a0a0a]">{p.descripcion}</span>
-                          <span className="block text-[10px] text-neutral-300 mt-0.5">
-                            {p.piezas} pzas &middot; {conceptoLabel(p.concepto)}
-                            {p.archivoDiseno ? ` · 📄 ${p.archivoDiseno}` : ''}
-                          </span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="px-5 py-4 text-xs text-neutral-400">{clienteName(p.clienteId)}</td>
-                    <td className="px-5 py-4">
-                      <span
-                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wide ${estadoPedidoColor(p.estado)}`}
-                      >
-                        {estadoPedidoLabel(p.estado)}
-                      </span>
-                    </td>
-                    <td className="px-5 py-4">
-                      <span
-                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wide ${pagoColor[p.estadoPago || 'pendiente']}`}
-                      >
-                        {pagoLabel[p.estadoPago || 'pendiente']}
-                      </span>
-                    </td>
-                    <td className="px-5 py-4 text-right font-bold text-[#0a0a0a]">{formatCurrency(p.montoTotal)}</td>
-                    <td className="px-5 py-4 text-xs text-neutral-400">
-                      {p.fechaEntrega ? formatDate(p.fechaEntrega) : '—'}
-                    </td>
-                    <td className="px-5 py-4">
-                      <div className="flex justify-end">
-                        <ActionMenu
-                          items={[
-                            { label: 'Editar', onClick: () => openEdit(p) },
-                            ...(nextEstado(p.estado)
-                              ? [
-                                  {
-                                    label: `→ ${estadoPedidoLabel(nextEstado(p.estado)!)}`,
-                                    onClick: () => moveEstado(p, nextEstado(p.estado)!),
-                                  },
-                                ]
-                              : []),
-                            { label: 'WhatsApp al cliente', onClick: () => enviarWhatsAppEstado(p) },
-                            { label: 'Repetir pedido', onClick: () => repetirPedido(p) },
-                            { label: 'Eliminar', onClick: () => handleDelete(p.id), danger: true },
-                          ]}
-                        />
-                      </div>
-                    </td>
-                  </tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        ))}
+              </tr>
+            </thead>
+            <tbody className="max-xl:block">
+              {pedidos.map((p) => (
+                <tr
+                  key={p.id}
+                  className="border-b border-neutral-100 last:border-0 [overflow-wrap:anywhere] max-xl:grid max-xl:grid-cols-2 max-xl:gap-2 max-xl:items-center max-xl:p-4 xl:[&>td]:px-3 xl:[&>td]:py-4"
+                >
+                  <td className="col-span-2">
+                    <div className="flex items-center gap-2">
+                      {p.urgente && <span className="w-2 h-2 rounded-full bg-[#c72a09] shrink-0" />}
+                      <div>
+                        <span className="font-semibold text-[#0a0a0a]">{p.descripcion}</span>
+                        <span className="block text-[10px] text-neutral-500 mt-0.5">
+                          {p.piezas} pzas &middot; {conceptoLabel(p.concepto)}
+                          {p.archivoDiseno ? ` · 📄 ${p.archivoDiseno}` : ''}
+                        </span>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="col-span-2 text-xs text-neutral-600">{clienteName(p.clienteId)}</td>
+                  <td>
+                    <span
+                      className={`inline-block px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wide ${estadoPedidoColor(p.estado)}`}
+                    >
+                      {estadoPedidoLabel(p.estado)}
+                    </span>
+                  </td>
+                  <td className="max-xl:text-right">
+                    <span
+                      className={`inline-block px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wide ${pagoColor[p.estadoPago || 'pendiente']}`}
+                    >
+                      {pagoLabel[p.estadoPago || 'pendiente']}
+                    </span>
+                  </td>
+                  <td className="font-bold xl:text-right">{formatCurrency(p.montoTotal)}</td>
+                  <td className="text-xs text-neutral-600 max-xl:text-right">
+                    <span className="xl:hidden">Entrega </span>
+                    {p.fechaEntrega ? formatDate(p.fechaEntrega) : '—'}
+                  </td>
+                  <td className="col-span-2">
+                    <div className="flex justify-end">
+                      <ActionMenu
+                        items={[
+                          { label: 'Editar', onClick: () => openEdit(p) },
+                          ...(nextEstado(p.estado)
+                            ? [
+                                {
+                                  label: `→ ${estadoPedidoLabel(nextEstado(p.estado)!)}`,
+                                  onClick: () => moveEstado(p, nextEstado(p.estado)!),
+                                },
+                              ]
+                            : []),
+                          { label: 'WhatsApp al cliente', onClick: () => enviarWhatsAppEstado(p) },
+                          { label: 'Repetir pedido', onClick: () => repetirPedido(p) },
+                          { label: 'Eliminar', onClick: () => handleDelete(p.id), danger: true },
+                        ]}
+                      />
+                    </div>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <Pagination total={orderPage.total} page={page} onPageChange={setPage} />
 
       {/* Pagos View */}
       {view === 'pagos' && (
         <div>
-          {/* Summary cards */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
-            {(['pendiente', 'parcial', 'pagado'] as const).map((ep) => {
-              const summary = orderPage.summary.payments[ep];
-              const total = summary?.total || 0;
-              const pagado = summary?.paid || 0;
-              return (
-                <div
-                  key={ep}
-                  className={`rounded-2xl p-5 border ${ep === 'pendiente' ? 'bg-red-50 border-red-100' : ep === 'parcial' ? 'bg-amber-50 border-amber-100' : 'bg-green-50 border-green-100'}`}
-                >
-                  <p className="text-[10px] font-bold tracking-[0.1em] uppercase text-neutral-400">{pagoLabel[ep]}</p>
-                  <p className="text-2xl font-black mt-1">{summary?.count || 0} pedidos</p>
-                  <p className="text-xs text-neutral-500 mt-1">
-                    Total: {formatCurrency(total)} {ep === 'parcial' && `· Cobrado: ${formatCurrency(pagado)}`}
-                  </p>
-                  {ep !== 'pagado' && total > 0 && (
-                    <p className="text-xs font-bold text-[#c72a09] mt-1">
-                      Por cobrar: {formatCurrency(total - pagado)}
+          {selectedId ? (
+            focused &&
+            (focused.estado === 'cancelado' ? (
+              <p className="mb-4">Pedido cancelado</p>
+            ) : (
+              <p className="mb-4 text-lg font-bold tabular-nums">
+                Por cobrar: {formatCurrency(Math.max(0, focused.montoTotal - calculatePedidoPaidAmount(focused)))}
+              </p>
+            ))
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-8">
+              {(['pendiente', 'parcial', 'pagado'] as const).map((ep) => {
+                const summary = orderPage.summary.payments[ep];
+                const total = summary?.total || 0;
+                const pagado = summary?.paid || 0;
+                return (
+                  <div
+                    key={ep}
+                    className={`rounded-2xl p-5 border ${ep === 'pendiente' ? 'bg-red-50 border-red-100' : ep === 'parcial' ? 'bg-amber-50 border-amber-100' : 'bg-green-50 border-green-100'}`}
+                  >
+                    <p className="text-[10px] font-bold tracking-[0.1em] uppercase text-neutral-400">{pagoLabel[ep]}</p>
+                    <p className="text-2xl font-black mt-1">{summary?.count || 0} pedidos</p>
+                    <p className="text-xs text-neutral-500 mt-1">
+                      Total: {formatCurrency(total)} {ep === 'parcial' && `· Cobrado: ${formatCurrency(pagado)}`}
                     </p>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-          {/* Pagos table */}
-          <div className="bg-white rounded-2xl border border-neutral-100 overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="border-b border-neutral-100">
-                  <th className="px-5 py-4 text-left text-[10px] font-bold tracking-[0.1em] text-neutral-400 uppercase">
-                    Cliente
-                  </th>
-                  <th className="px-5 py-4 text-left text-[10px] font-bold tracking-[0.1em] text-neutral-400 uppercase">
-                    Pedido
-                  </th>
-                  <th className="px-5 py-4 text-left text-[10px] font-bold tracking-[0.1em] text-neutral-400 uppercase">
-                    Estado
-                  </th>
-                  <th className="px-5 py-4 text-right text-[10px] font-bold tracking-[0.1em] text-neutral-400 uppercase">
-                    Total
-                  </th>
-                  <th className="px-5 py-4 text-right text-[10px] font-bold tracking-[0.1em] text-neutral-400 uppercase">
-                    Pagado
-                  </th>
-                  <th className="px-5 py-4 text-right text-[10px] font-bold tracking-[0.1em] text-neutral-400 uppercase">
-                    Debe
-                  </th>
-                  <th className="px-5 py-4 text-left text-[10px] font-bold tracking-[0.1em] text-neutral-400 uppercase">
-                    Pago
-                  </th>
-                  <th className="px-5 py-4"></th>
+                    {ep !== 'pagado' && total > 0 && (
+                      <p className="text-xs font-bold text-[#c72a09] mt-1">
+                        Por cobrar: {formatCurrency(total - pagado)}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          <div className="bg-white rounded-2xl border border-neutral-100">
+            <table className="w-full text-sm max-xl:block">
+              <thead className="max-xl:sr-only">
+                <tr className="border-b border-neutral-100 text-left text-[10px] tracking-wider text-neutral-500 uppercase">
+                  {['Cliente', 'Pedido', 'Estado', 'Total', 'Pagado', 'Debe', 'Pago', ''].map((label, i) => (
+                    <th key={label} className={`px-3 py-4 ${i >= 3 && i <= 5 ? 'text-right' : ''}`}>
+                      {label}
+                    </th>
+                  ))}
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="max-xl:block">
                 {pedidos
                   .filter((p) => p.estado !== 'cancelado')
                   .sort((a, b) => {
@@ -784,31 +750,46 @@ function PedidosPage({ selectedId }: { selectedId: string }) {
                     const montoPagado = calculatePedidoPaidAmount(p);
                     const debe = p.montoTotal - montoPagado;
                     return (
-                      <tr key={p.id} className="border-b border-neutral-50 hover:bg-neutral-50/50">
-                        <td className="px-5 py-4 text-xs font-semibold text-[#0a0a0a]">{clienteName(p.clienteId)}</td>
-                        <td className="px-5 py-4 text-xs text-neutral-500">{p.descripcion}</td>
-                        <td className="px-5 py-4">
+                      <tr
+                        key={p.id}
+                        className="border-b border-neutral-100 last:border-0 max-xl:grid max-xl:grid-cols-2 max-xl:items-center max-xl:gap-2 max-xl:p-4 xl:[&>td]:px-3 xl:[&>td]:py-4"
+                      >
+                        <td className="col-span-2 text-sm font-semibold [overflow-wrap:anywhere]">
+                          {clienteName(p.clienteId)}
+                        </td>
+                        <td className="col-span-2 text-xs text-neutral-600 [overflow-wrap:anywhere]">
+                          {p.descripcion}
+                        </td>
+                        <td>
                           <span
-                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wide ${estadoPedidoColor(p.estado)}`}
+                            className={`inline-block px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wide ${estadoPedidoColor(p.estado)}`}
                           >
+                            <span className="xl:hidden">Pedido </span>
                             {estadoPedidoLabel(p.estado)}
                           </span>
                         </td>
-                        <td className="px-5 py-4 text-right text-xs font-bold">{formatCurrency(p.montoTotal)}</td>
-                        <td className="px-5 py-4 text-right text-xs font-bold text-green-600">
-                          {formatCurrency(montoPagado)}
-                        </td>
-                        <td className="px-5 py-4 text-right text-xs font-bold text-red-500">
-                          {debe > 0 ? formatCurrency(debe) : '—'}
-                        </td>
-                        <td className="px-5 py-4">
-                          <span
-                            className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wide ${pagoColor[p.estadoPago || 'pendiente']}`}
+                        {[
+                          ['Total', formatCurrency(p.montoTotal), ''],
+                          ['Pagado', formatCurrency(montoPagado), 'text-green-700'],
+                          ['Debe', debe > 0 ? formatCurrency(debe) : '—', 'text-[#a82207]'],
+                        ].map(([label, amount, color]) => (
+                          <td
+                            key={label}
+                            className={`col-span-2 text-right text-sm font-bold tabular-nums max-xl:flex max-xl:flex-wrap max-xl:justify-between ${color}`}
                           >
+                            <span className="font-normal text-neutral-600 xl:hidden">{label}</span>
+                            {amount}
+                          </td>
+                        ))}
+                        <td className="max-xl:row-start-3 max-xl:col-start-2 max-xl:text-right">
+                          <span
+                            className={`inline-block px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase tracking-wide ${pagoColor[p.estadoPago || 'pendiente']}`}
+                          >
+                            {p.estadoPago === 'parcial' && <span className="xl:hidden">Pago </span>}
                             {pagoLabel[p.estadoPago || 'pendiente']}
                           </span>
                         </td>
-                        <td className="px-5 py-4">
+                        <td className="col-span-2">
                           <div className="flex items-center justify-end gap-1">
                             {canCreateIngresoForPedido(role, p, ingresos) && (
                               <button
@@ -913,27 +894,14 @@ function PedidosPage({ selectedId }: { selectedId: string }) {
           </div>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
-              <label className={labelClass}>Cliente</label>
-              <select
+              <CustomerSelect
+                label="Cliente"
+                clientes={clientes}
                 value={form.clienteId}
                 disabled={Boolean(form.partidasCotizacion)}
-                onChange={(e) => {
-                  if (e.target.value === '__new__') {
-                    window.open('/studio24/clientes', '_blank');
-                    return;
-                  }
-                  setForm({ ...form, clienteId: e.target.value });
-                }}
-                className={inputClass}
-              >
-                <option value="">Sin cliente</option>
-                <option value="__new__">+ Nuevo cliente</option>
-                {clientes.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.nombre}
-                  </option>
-                ))}
-              </select>
+                placeholder="Sin cliente"
+                onSelect={(c) => setForm({ ...form, clienteId: c?.id || '' })}
+              />
             </div>
             <div>
               <label className={labelClass}>Concepto</label>
@@ -1028,9 +996,9 @@ function PedidosPage({ selectedId }: { selectedId: string }) {
                 onChange={(e) => setForm({ ...form, estado: e.target.value as EstadoPedido })}
                 className={inputClass}
               >
-                {pipeline.map((s) => (
-                  <option key={s.estado} value={s.estado}>
-                    {s.label}
+                {pipeline.map((estado) => (
+                  <option key={estado} value={estado}>
+                    {estadoPedidoLabel(estado)}
                   </option>
                 ))}
                 <option value="cancelado">Cancelado</option>

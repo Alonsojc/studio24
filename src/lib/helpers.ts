@@ -1,3 +1,4 @@
+import { calculatePedidoPaidAmount, calculatePedidoTotal } from './business-rules';
 import {
   FormaPago,
   ConceptoIngreso,
@@ -128,14 +129,14 @@ export function validatePedido(form: Omit<Pedido, 'id' | 'createdAt'>): string |
   if (form.precioUnitario <= 0) return 'El precio unitario debe ser mayor a 0';
   if (!form.fechaPedido || !isValidDate(form.fechaPedido)) return 'La fecha de pedido no es válida';
   if (form.fechaEntrega && !isValidDate(form.fechaEntrega)) return 'La fecha de entrega no es válida';
-  const montoPagado =
-    form.pagos && form.pagos.length > 0
-      ? Math.round(form.pagos.reduce((sum, pago) => sum + Math.max(0, pago.monto || 0), 0) * 100) / 100
-      : form.montoPagado;
+  const montoPagado = calculatePedidoPaidAmount(form);
   if (montoPagado < 0) return 'El monto pagado no puede ser negativo';
-  const montoTotal = Math.round(form.piezas * form.precioUnitario * 100) / 100;
-  if (montoPagado > montoTotal) return 'El monto pagado no puede exceder el total del pedido';
+  if (montoPagado > calculatePedidoTotal(form)) return 'El monto pagado no puede exceder el total del pedido';
   return null;
+}
+
+export function emptyCliente(): Omit<Cliente, 'id' | 'createdAt'> {
+  return { nombre: '', telefono: '', email: '', direccion: '', logo: '', notas: '' };
 }
 
 export function validateCliente(form: Omit<Cliente, 'id' | 'createdAt'>): string | null {

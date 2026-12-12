@@ -1,25 +1,15 @@
-# Sistema para talleres de bordado
+# Studio 24
 
-Sistema para talleres de bordado que necesitan controlar pedidos, clientes,
-pagos, entregas, inventario y avances de produccion en un solo lugar.
+El taller cotiza, convierte la cotización en pedido y registra cada cobro una sola vez. Desde la cuenta de cada clienta se pueden explicar los ingresos, los adelantos y el saldo pendiente. La agenda reúne las entregas y permite abrir cada pedido.
 
-Este producto forma parte de Janco:
-https://janco.tech/sistemas/bordadoras
+## Operación
 
-## Que resuelve
+- [De la cotización al cobro](docs/ventas-vinculos.md)
+- [Adelantos y estado de cuenta](docs/customer-accounts.md)
 
-- Registro de clientes y pedidos.
-- Seguimiento de etapas de produccion.
-- Control de pagos y entregas.
-- Inventario de materiales y productos.
-- Reportes para operar con mas claridad.
+## Recuperación
 
-## Operacion y recuperacion
+- [Respaldos cifrados y simulacro de restauración](docs/business-backups.md)
+- [Custodia de la clave y recuperación de accesos](docs/access-recovery.md)
 
-- [Respaldos cifrados y simulacro de restauracion](docs/business-backups.md).
-- [Custodia de la clave y recuperacion de accesos](docs/access-recovery.md).
-
-## Sitio comercial
-
-Conoce mas de Janco y sus sistemas para operar negocios reales:
-https://janco.tech
+[Sistema para talleres de bordado](https://janco.tech/sistemas/bordadoras) de [Janco](https://janco.tech).

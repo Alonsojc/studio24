@@ -1,35 +1,62 @@
 'use client';
 
 import { useState } from 'react';
-import dynamic from 'next/dynamic';
+import { ComposedChart, Bar, Line, XAxis, YAxis, Tooltip, Legend } from 'recharts';
 import { getIngresos, getEgresos, getClientes, getItems } from '@/lib/store';
-import { cloudGetIngresosByYear, cloudGetEgresosByYear, cloudGetClientes } from '@/lib/store-cloud';
+import {
+  cloudGetIngresosByYear,
+  cloudGetEgresosByYear,
+  cloudGetClientes,
+  cloudGetAdvanceReport,
+  cloudGetFinanceEntries,
+} from '@/lib/store-cloud';
 import { useCloudStore, useCloudResource } from '@/lib/useCloudStore';
-import { cloudGetAdvanceReport } from '@/lib/store-cloud';
 import { operatingReport, type AdvanceReportMonth } from '@/lib/operating-report';
 import { formatCurrency, categoriaLabel, conceptoLabel, todayString } from '@/lib/helpers';
 import { calcApartadoUtilidad } from '@/lib/utilidad';
 import PageHeader from '@/components/PageHeader';
 import StatCard from '@/components/StatCard';
-
-const ComposedChart = dynamic(() => import('recharts').then((m) => m.ComposedChart), { ssr: false });
-const Bar = dynamic(() => import('recharts').then((m) => m.Bar), { ssr: false });
-const Line = dynamic(() => import('recharts').then((m) => m.Line), { ssr: false });
-const XAxis = dynamic(() => import('recharts').then((m) => m.XAxis), { ssr: false });
-const YAxis = dynamic(() => import('recharts').then((m) => m.YAxis), { ssr: false });
-const Tooltip = dynamic(() => import('recharts').then((m) => m.Tooltip), { ssr: false });
-const ResponsiveContainer = dynamic(() => import('recharts').then((m) => m.ResponsiveContainer), { ssr: false });
-const PieChart = dynamic(() => import('recharts').then((m) => m.PieChart), { ssr: false });
-const Pie = dynamic(() => import('recharts').then((m) => m.Pie), { ssr: false });
-const Legend = dynamic(() => import('recharts').then((m) => m.Legend), { ssr: false });
-
-// Cell must be imported directly — dynamic() wraps it and recharts can't recognize it,
-// causing all pie segments to render as default gray.
-import { Cell } from 'recharts';
-
-const COLORS = ['#c72a09', '#2563eb', '#16a34a', '#d97706', '#9333ea', '#ec4899', '#0891b2', '#65a30d'];
 import { apartadoStatuses, getFinanceEntries, saveFinanceEntry, type ApartadoKind } from '@/lib/finance-entries';
-import { cloudGetFinanceEntries } from '@/lib/store-cloud';
+
+function Breakdown({ title, rows, total }: { title: string; rows: [string, number][]; total: number }) {
+  const amounts = new Map<string, number>();
+  for (const [label, value] of rows) amounts.set(label, (amounts.get(label) || 0) + value);
+
+  return (
+    <section aria-label={title} className="bg-white rounded-2xl border border-neutral-100 p-4 sm:p-6">
+      <h3 className="text-sm font-bold mb-4">{title}</h3>
+      {!amounts.size && <p className="text-sm text-neutral-500">Sin datos</p>}
+      <ul className="space-y-4">
+        {[...amounts]
+          .sort((a, b) => b[1] - a[1])
+          .map(([label, value]) => {
+            const share = total > 0 ? (value / total) * 100 : null;
+            return (
+              <li key={label}>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 text-sm">
+                  <span className="[overflow-wrap:anywhere]">{label}</span>
+                  <span className="ml-auto tabular-nums font-semibold">
+                    {formatCurrency(value)}
+                    {share !== null && (
+                      <span className="ml-2 text-xs font-normal text-neutral-600">{Math.round(share)}%</span>
+                    )}
+                  </span>
+                </div>
+                {share !== null && (
+                  <div aria-hidden className="mt-1.5 h-1 rounded-full bg-neutral-100">
+                    <div
+                      className="h-full rounded-full bg-[#c72a09]"
+                      style={{ width: Math.min(100, Math.max(0, share)) + '%' }}
+                    />
+                  </div>
+                )}
+              </li>
+            );
+          })}
+      </ul>
+    </section>
+  );
+}
 
 function StatusButton({
   active,
@@ -146,26 +173,6 @@ export default function ReportesPage() {
     if (amounts) saveFinanceEntry(kind, key, amounts[kind], !apartadoStatus[key]?.[kind]);
   };
 
-  const categoriaData = Object.entries(
-    egresosNegocio.reduce<Record<string, number>>((acc, e) => {
-      const cat = categoriaLabel(e.categoria);
-      acc[cat] = (acc[cat] || 0) + e.montoTotal;
-      return acc;
-    }, {}),
-  )
-    .map(([name, value]) => ({ name, value }))
-    .sort((a, b) => b.value - a.value);
-
-  const conceptoData = Object.entries(
-    ingresosYear.reduce<Record<string, number>>((acc, i) => {
-      const cat = conceptoLabel(i.concepto);
-      acc[cat] = (acc[cat] || 0) + i.montoTotal;
-      return acc;
-    }, {}),
-  )
-    .map(([name, value]) => ({ name, value }))
-    .sort((a, b) => b.value - a.value);
-
   const bestMonth = monthlyData.reduce(
     (best, m, idx) => (m.Ingresos > (monthlyData[best]?.Ingresos || 0) ? idx : best),
     0,
@@ -175,7 +182,6 @@ export default function ReportesPage() {
     <div>
       <PageHeader
         title="Reportes"
-        description="Análisis financiero de tu negocio"
         action={
           <div className="flex gap-2 items-center flex-wrap">
             <select
@@ -228,17 +234,17 @@ export default function ReportesPage() {
         }
       />
 
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 mb-10">
+      <div className="grid grid-cols-1 min-[390px]:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4 mb-10">
         <StatCard
           label={`Ingresos ${mesInicio === 0 && mesFin === 11 ? 'Anuales' : `${monthNames[mesInicio]}–${monthNames[mesFin]}`}`}
           value={formatCurrency(totalIngresosYear)}
-          subtitle={`${ingresosYear.length} ventas`}
+          subtitle={`${ingresosYear.length} ingreso${ingresosYear.length === 1 ? '' : 's'}`}
           color="green"
         />
         <StatCard
           label={`Egresos ${mesInicio === 0 && mesFin === 11 ? 'Anuales' : `${monthNames[mesInicio]}–${monthNames[mesFin]}`}`}
           value={formatCurrency(totalEgresosYear)}
-          subtitle={`${egresosNegocio.length} gastos`}
+          subtitle={`${egresosNegocio.length} gasto${egresosNegocio.length === 1 ? '' : 's'}`}
           color="red"
         />
         <StatCard
@@ -405,128 +411,47 @@ export default function ReportesPage() {
         <h3 className="text-[10px] font-bold tracking-[0.12em] text-neutral-400 uppercase mb-6">
           Ingresos vs Egresos por Mes
         </h3>
-        <div className="h-80">
-          <ResponsiveContainer width="100%" height="100%">
-            <ComposedChart data={monthlyData} barGap={2}>
-              <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#a3a3a3' }} axisLine={false} tickLine={false} />
-              <YAxis
-                tick={{ fontSize: 11, fill: '#a3a3a3' }}
-                axisLine={false}
-                tickLine={false}
-                tickFormatter={(v: number) => `$${(v / 1000).toFixed(0)}k`}
-              />
-              <Tooltip
-                formatter={(value) => formatCurrency(Number(value))}
-                contentStyle={{
-                  borderRadius: '12px',
-                  border: '1px solid #e5e5e5',
-                  boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
-                }}
-              />
-              <Legend wrapperStyle={{ fontSize: '12px' }} />
-              <Bar dataKey="Ingresos" fill="#16a34a" radius={[6, 6, 0, 0]} />
-              <Bar dataKey="Egresos" fill="#dc2626" radius={[6, 6, 0, 0]} />
-              <Line type="monotone" dataKey="Flujo" stroke="#2563eb" strokeWidth={2} dot={{ r: 3 }} />
-            </ComposedChart>
-          </ResponsiveContainer>
-        </div>
+        <ComposedChart responsive style={{ width: '100%', height: 320 }} data={monthlyData} barGap={2}>
+          <XAxis dataKey="name" tick={{ fontSize: 11, fill: '#a3a3a3' }} axisLine={false} tickLine={false} />
+          <YAxis
+            tick={{ fontSize: 11, fill: '#a3a3a3' }}
+            axisLine={false}
+            tickLine={false}
+            tickFormatter={(v: number) => (Math.abs(v) < 1000 ? `$${v}` : `$${Number((v / 1000).toFixed(1))}k`)}
+          />
+          <Tooltip
+            formatter={(value) => formatCurrency(Number(value))}
+            contentStyle={{
+              borderRadius: '12px',
+              border: '1px solid #e5e5e5',
+              boxShadow: '0 4px 12px rgba(0,0,0,0.08)',
+            }}
+          />
+          <Legend wrapperStyle={{ fontSize: '12px' }} />
+          <Bar dataKey="Ingresos" fill="#16a34a" radius={[6, 6, 0, 0]} />
+          <Bar dataKey="Egresos" fill="#dc2626" radius={[6, 6, 0, 0]} />
+          <Line type="monotone" dataKey="Flujo" stroke="#2563eb" strokeWidth={2} dot={{ r: 3 }} />
+        </ComposedChart>
       </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-8 mb-8">
-        {/* Pie Charts — Ingresos left, Egresos right */}
-        <div className="bg-white rounded-2xl border border-neutral-100 p-6">
-          <h3 className="text-[10px] font-bold tracking-[0.12em] text-green-600 uppercase mb-6">
-            Ingresos por Concepto
-          </h3>
-          {conceptoData.length === 0 ? (
-            <p className="text-sm text-neutral-300 text-center py-12">Sin datos</p>
-          ) : (
-            <div className="h-96">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={conceptoData}
-                    cx="50%"
-                    cy="50%"
-                    outerRadius={100}
-                    innerRadius={50}
-                    paddingAngle={2}
-                    dataKey="value"
-                    label={({ name, percent, x, y }) => (
-                      <text
-                        x={x}
-                        y={y}
-                        textAnchor={x > 200 ? 'start' : 'end'}
-                        dominantBaseline="central"
-                        style={{ fontSize: 12 }}
-                      >
-                        {`${name || ''} ${((percent as number) * 100).toFixed(0)}%`}
-                      </text>
-                    )}
-                    labelLine={true}
-                  >
-                    {conceptoData.map((_, idx) => (
-                      <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(value) => formatCurrency(Number(value))}
-                    contentStyle={{ borderRadius: '12px', border: '1px solid #e5e5e5' }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
-
-        <div className="bg-white rounded-2xl border border-neutral-100 p-6">
-          <h3 className="text-[10px] font-bold tracking-[0.12em] text-red-600 uppercase mb-6">Egresos por Categoria</h3>
-          {categoriaData.length === 0 ? (
-            <p className="text-sm text-neutral-300 text-center py-12">Sin datos</p>
-          ) : (
-            <div className="h-96">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={categoriaData}
-                    cx="50%"
-                    cy="50%"
-                    outerRadius={100}
-                    innerRadius={50}
-                    paddingAngle={2}
-                    dataKey="value"
-                    label={({ name, percent, x, y }) => (
-                      <text
-                        x={x}
-                        y={y}
-                        textAnchor={x > 200 ? 'start' : 'end'}
-                        dominantBaseline="central"
-                        style={{ fontSize: 12 }}
-                      >
-                        {`${name || ''} ${((percent as number) * 100).toFixed(0)}%`}
-                      </text>
-                    )}
-                    labelLine={true}
-                  >
-                    {categoriaData.map((_, idx) => (
-                      <Cell key={idx} fill={COLORS[idx % COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    formatter={(value) => formatCurrency(Number(value))}
-                    contentStyle={{ borderRadius: '12px', border: '1px solid #e5e5e5' }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-            </div>
-          )}
-        </div>
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+        <Breakdown
+          title="Ingresos por concepto"
+          rows={ingresosYear.map((row) => [conceptoLabel(row.concepto), row.montoTotal])}
+          total={totalIngresosYear}
+        />
+        <Breakdown
+          title="Egresos por categoría"
+          rows={egresosNegocio.map((row) => [categoriaLabel(row.categoria), row.montoTotal])}
+          total={totalEgresosYear}
+        />
       </div>
 
       {/* Summary Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-8">
         <div className="bg-[#0a0a0a] rounded-2xl p-6">
-          <h3 className="text-[10px] font-bold tracking-[0.12em] text-white/50 uppercase mb-5">Resumen Fiscal Anual</h3>
+          <h3 className="text-[10px] font-bold tracking-[0.12em] text-white/50 uppercase mb-5">
+            Resumen fiscal · {periodLabel}
+          </h3>
           <div className="space-y-4">
             <div className="flex justify-between">
               <span className="text-sm text-white/50">Facturado (Ingresos)</span>
@@ -563,17 +488,17 @@ export default function ReportesPage() {
           <h3 className="text-[10px] font-bold tracking-[0.12em] text-neutral-400 uppercase mb-5">Estadísticas</h3>
           <div className="space-y-4">
             <div className="flex justify-between">
-              <span className="text-sm text-neutral-500">Promedio por Venta</span>
+              <span className="text-sm text-neutral-500">Ingreso promedio</span>
               <span className="text-sm font-bold">
                 {ingresosYear.length > 0 ? formatCurrency(totalIngresosYear / ingresosYear.length) : '—'}
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-sm text-neutral-500">Ventas del Año</span>
+              <span className="text-sm text-neutral-500">Ingresos del periodo</span>
               <span className="text-sm font-bold">{ingresosYear.length}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-sm text-neutral-500">Gastos del Año</span>
+              <span className="text-sm text-neutral-500">Gastos del periodo</span>
               <span className="text-sm font-bold">{egresosNegocio.length}</span>
             </div>
             <div className="flex justify-between">
@@ -581,7 +506,7 @@ export default function ReportesPage() {
               <span className="text-sm font-bold">{totalClientes}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-sm text-neutral-500">% Facturado</span>
+              <span className="text-sm text-neutral-500">% de ingresos con factura</span>
               <span className="text-sm font-bold">
                 {ingresosYear.length > 0
                   ? `${((ingresosYear.filter((i) => i.factura).length / ingresosYear.length) * 100).toFixed(0)}%`
@@ -589,8 +514,10 @@ export default function ReportesPage() {
               </span>
             </div>
             <div className="flex justify-between">
-              <span className="text-sm text-neutral-500">Mejor Mes</span>
-              <span className="text-sm font-bold text-[#c72a09]">{monthNames[bestMonth]}</span>
+              <span className="text-sm text-neutral-500">Mes con más ingresos</span>
+              <span className="text-sm font-bold text-[#c72a09]">
+                {totalIngresosYear > 0 ? monthNames[bestMonth] : '—'}
+              </span>
             </div>
           </div>
         </div>

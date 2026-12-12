@@ -1,13 +1,13 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { autoBackupIfDue, getBackupStatus } from '@/lib/auto-backup';
-const api = vi.hoisted(() => ({ export: vi.fn(), flush: vi.fn(), upload: vi.fn(), pending: vi.fn() }));
+import { autoBackupIfDue, getBackupStatus, listBackups } from '@/lib/auto-backup';
+const api = vi.hoisted(() => ({ export: vi.fn(), flush: vi.fn(), upload: vi.fn(), pending: vi.fn(), list: vi.fn() }));
 vi.mock('@/lib/store-cloud', () => ({ exportCloudBackup: api.export }));
 vi.mock('@/lib/sync-flush', () => ({ flushPendingSync: api.flush }));
 vi.mock('@/lib/sync-queue', () => ({ hasPendingSync: api.pending }));
 vi.mock('@/lib/supabase', () => ({
   supabase: {
     auth: { getUser: async () => ({ data: { user: { id: 'owner' } } }) },
-    storage: { from: () => ({ upload: api.upload, list: async () => ({ data: [] }) }) },
+    storage: { from: () => ({ upload: api.upload, list: api.list }) },
   },
 }));
 beforeEach(() => {
@@ -15,6 +15,7 @@ beforeEach(() => {
   localStorage.setItem('bordados_active_user_id', 'owner');
   vi.clearAllMocks();
   api.pending.mockReturnValue(false);
+  api.list.mockResolvedValue({ data: [] });
   api.flush.mockResolvedValue(0);
   api.export.mockResolvedValue('{"clientes":[],"backupMetadata":{"source":"cloud-team"}}');
   api.upload.mockResolvedValue({ error: null });
@@ -58,4 +59,10 @@ it('returns cloud success even if persisting the confirmation fails', async () =
   } finally {
     spy.mockRestore();
   }
+});
+
+it('distinguishes an empty backup list from an unavailable list', async () => {
+  expect(await listBackups()).toEqual([]);
+  api.list.mockResolvedValue({ error: new Error('Storage unavailable') });
+  await expect(listBackups()).rejects.toThrow('Storage unavailable');
 });
