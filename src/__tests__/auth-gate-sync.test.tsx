@@ -230,6 +230,55 @@ describe('AuthGate background sync', () => {
     await act(async () => completePull());
     expect(container.textContent).toContain('Aplicacion');
   });
+  it('recovers after a slow first verification without reloading or starting a second pull', async () => {
+    sessionStorage.clear();
+    mocks.hasLocalBusinessData.mockReturnValue(false);
+    const profileReady = Promise.withResolvers<void>();
+    const pullDone = Promise.withResolvers<void>();
+    mocks.pullFromCloud.mockImplementation(async ({ onVerified }) => {
+      await profileReady.promise;
+      await onVerified({ id: 'user-1', role: 'contador' });
+      await pullDone.promise;
+    });
+    await act(async () => root.render(<AuthGate>Aplicacion</AuthGate>));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_001);
+    });
+    expect(container.textContent).toContain('No se pudo conectar');
+    expect(container.textContent).not.toContain('Aplicacion');
+    expect(mocks.reportError).toHaveBeenCalledTimes(1);
+
+    await act(async () => profileReady.resolve());
+    expect(container.textContent).not.toContain('No se pudo conectar');
+    expect(container.textContent).toContain('Aplicacion');
+    expect(sessionStorage.getItem('bordados_boot_synced_user-1')).toBeNull();
+    await act(async () => pullDone.resolve());
+    expect(sessionStorage.getItem('bordados_boot_synced_user-1')).toBe('1');
+    expect(mocks.pullFromCloud).toHaveBeenCalledTimes(1);
+  });
+  it('ignores late verification if the user signed out after the timeout', async () => {
+    sessionStorage.clear();
+    mocks.hasLocalBusinessData.mockReturnValue(false);
+    const profileReady = Promise.withResolvers<void>();
+    mocks.pullFromCloud.mockImplementation(async ({ onVerified }) => {
+      await profileReady.promise;
+      await onVerified({ id: 'user-1', role: 'admin' });
+    });
+    await act(async () => root.render(<AuthGate>Aplicacion</AuthGate>));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(8_001);
+    });
+    expect(container.textContent).toContain('No se pudo conectar');
+    await act(async () => {
+      authCallback('SIGNED_OUT', null);
+      await vi.advanceTimersByTimeAsync(1);
+    });
+    await act(async () => profileReady.resolve());
+    expect(container.querySelector('input[type="email"]')).not.toBeNull();
+    expect(container.textContent).not.toContain('Aplicacion');
+    expect(sessionStorage.getItem('bordados_boot_synced_user-1')).toBeNull();
+    expect(mocks.flushPendingSync).not.toHaveBeenCalled();
+  });
   it('opens the dashboard after verification but blocks startup writers until the pull finishes', async () => {
     sessionStorage.clear();
     mocks.hasLocalBusinessData.mockReturnValue(false);

@@ -103,6 +103,7 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
         resolveVerification = resolve;
       });
       let verified = false;
+      let showedTimeout = false;
       const runSync = async () => {
         const { pullFromCloud } = await import('@/lib/store-cloud');
         await pullFromCloud({
@@ -113,6 +114,8 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
             if (!current()) return;
             verified = true;
             setVerifiedProfile(profile);
+            // The timeout only stops waiting. This same session can still finish verification.
+            if (showedTimeout) setSessionError((message) => (message === BOOT_ERROR_MESSAGE ? '' : message));
             resolveVerification();
             const { readSyncQueue } = await import('@/lib/sync-queue');
             if (current() && readSyncQueue().length) {
@@ -140,7 +143,10 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
       syncInFlight = { owner: nextUser.id, verified: untilVerified };
       if (canSyncInBackground) return Promise.resolve();
       return withTimeout(untilVerified, BOOT_TIMEOUT_MS, BOOT_ERROR_MESSAGE).catch((e) => {
-        if (current() && !userRef.current) setSessionError(BOOT_ERROR_MESSAGE);
+        if (current() && !userRef.current) {
+          showedTimeout = true;
+          setSessionError(BOOT_ERROR_MESSAGE);
+        }
         if (e instanceof Error && e.message === BOOT_ERROR_MESSAGE) reportError(e, { kind });
       });
     };
