@@ -59,7 +59,7 @@
     "vitest": "^4.1.12"
   },
   "overrides": {
-    "postcss": "8.5.30",
+    "postcss": "8.5.32",
     "@next/eslint-plugin-next@16.4.6": {
       "fast-glob@3.3.1": {
         "micromatch@4.0.8": {

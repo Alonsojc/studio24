@@ -513,6 +513,38 @@ test('static build renders login without runtime exceptions', async ({ page }) =
   await expect(page.getByPlaceholder('Email')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+for (const { path, marker, heading } of [
+  { path: 'egresos', marker: 'Egresos Recurrentes', heading: 'Egresos' },
+  { path: 'fiscal', marker: 'Resumen mensual para el SAT', heading: 'Declaración Fiscal' },
+]) {
+  test(`a direct visit to ${path} finishes syncing before its page script arrives`, async ({ page }) => {
+    await isolate(page, 'contador');
+    const release = Promise.withResolvers<void>();
+    let waiting = false;
+    // Identify the page by its own copy, independent of Turbopack's generated chunk names.
+    await page.route('**/_next/static/chunks/*.js', async (route) => {
+      const response = await route.fetch();
+      if ((await response.text()).includes(marker)) {
+        waiting = true;
+        await release.promise;
+      }
+      await route.fulfill({ response });
+    });
+    try {
+      const session = '#access_token=test-token&refresh_token=test-refresh&expires_in=3600&token_type=bearer';
+      await page.goto(path + session, { waitUntil: 'commit' });
+      await page.waitForFunction((userId) => sessionStorage.getItem('bordados_boot_synced_' + userId) === '1', id, {
+        timeout: 5000,
+      });
+      expect(waiting).toBe(true);
+    } finally {
+      release.resolve();
+    }
+    await expect(page.getByRole('heading', { name: heading, exact: true })).toBeVisible();
+  });
+}
+
 test('pressing Enter twice during login starts only one session', async ({ page }) => {
   await isolate(page);
   const release = Promise.withResolvers<void>();
