@@ -16,7 +16,9 @@ import {
 import { cachedCloudRequest, invalidateCloudCache } from './cloud-cache';
 import { ACTIVE_USER_KEY, ACTIVE_TEAM_KEY } from './store';
 import { todayString } from './business-date';
-import type { UserProfile } from './roles';
+// Keep bootstrap dependencies static: the route's own scripts may still be in flight.
+import { getMyProfile, type UserProfile } from './roles';
+import { migrateLegacyFinance, type FinanceEntry } from './finance-entries';
 import type {
   Cliente,
   Proveedor,
@@ -170,7 +172,7 @@ async function getAll<T>(table: string, filter?: DateFilter, forceFull = false):
 /** Fresh cloud export, never a local cache advertised as a team backup. */
 export async function exportCloudBackup(): Promise<string> {
   invalidateCloudCache();
-  const profile = await (await import('./roles')).getMyProfile();
+  const profile = await getMyProfile();
   if (profile?.role !== 'admin') throw new Error('Solo administradores pueden respaldar el equipo');
   const teamId = await getMyTeamId();
   if (!teamId) throw new Error('Equipo no disponible');
@@ -271,7 +273,7 @@ export async function cloudDeleteRecord(table: string, id: string, expected: str
 }
 
 // --- Typed exports ---
-export const cloudGetFinanceEntries = () => getAll<import('./finance-entries').FinanceEntry>('finance_entries');
+export const cloudGetFinanceEntries = () => getAll<FinanceEntry>('finance_entries');
 export async function cloudGetAdvanceReport(year: number): Promise<import('./operating-report').AdvanceReportMonth[]> {
   const { data, error } = await supabase.rpc('get_advance_report', { p_year: year });
   if (error) throw error;
@@ -543,8 +545,7 @@ export async function cloudCreateRecurrenteEgreso(
 export async function migrateLocalToCloud(): Promise<number> {
   const { enqueueUpsert, enqueueRecurrenteLog, hasPendingSync } = await import('./sync-queue');
   const { flushPendingSync } = await import('./sync-flush');
-  const { migrateLegacyFinance } = await import('./finance-entries');
-  const profile = await (await import('./roles')).getMyProfile();
+  const profile = await getMyProfile();
   if (profile?.role !== 'admin') throw new Error('Solo administradores pueden restaurar respaldos');
   migrateLegacyFinance();
   const tables: SyncTable[] = [
@@ -590,7 +591,7 @@ export async function pullFromCloud(
     if (owner !== localStorage.getItem(ACTIVE_USER_KEY) || opts.isCurrent?.() === false)
       throw new Error('La sesion cambio');
   };
-  const profile = await (await import('./roles')).getMyProfile();
+  const profile = await getMyProfile();
   if (!profile || profile.id !== owner) throw new Error('No se pudo verificar el perfil');
   const teamId = profile.teamId || (await getMyTeamId());
   checkSession();
@@ -658,7 +659,7 @@ export async function pullFromCloud(
   if (failure?.status === 'rejected') throw failure.reason;
   checkSession();
   if (finance) {
-    const migrated = (await import('./finance-entries')).migrateLegacyFinance();
+    const migrated = migrateLegacyFinance();
     if (migrated > 0) await (await import('./sync-flush')).flushPendingSync();
   }
   return count;
